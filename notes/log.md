@@ -151,3 +151,11 @@ Shrunk to 32×32: balanced accuracy 46.6%, AUC 0.464, 44.6% called FAKE.
 JPEG 96: no change (AUC 0.336).
 Conclusion: an AUC below 0.5 means the model ranks real images as more fake than fakes. Matching sharpness (32 px) removes this, leaving chance-level performance. The model likely relies on sharpness/upscaling cues learned from 32 px CIFAKE images, not on generator traces. Consistent with dataset biases reported by Grommelt et al. (2024) and limited cross-generator transfer (Ojha et al., 2023).
 Next: train on GenImage SD 1.4 with matched JPEG quality and size; test on other generators.
+
+Size-matched fine-tuning on BigGAN (Experiment 3)
+Problem: Experiment 2 (fine-tuned, sizes not matched) reached 83.4% balanced accuracy (AUC 0.939) but collapsed to 49.8% when both classes were shrunk to 32 px, so it likely used image size (real ≈500×375 JPEG, fake 128×128 PNG).
+Fix: cropped every image to 128×128 (no resizing) before training and testing. 8 train and 3 test images smaller than 128 px were skipped.
+Result on size-matched test images (n = 997): balanced accuracy 72.4%, ROC-AUC 0.839 (CIFAKE model: 50.9%, AUC 0.501). Improvement +21.5 pp, 95% bootstrap CI [+18.5, +24.6]. Real recall 87.5%, fake recall 57.2%. At 32 px: 50.0%.
+Conclusion: the model can detect BigGAN images above chance when size is fair; about 11 pp of Experiment 2's accuracy came from the size shortcut.
+Limitations: real images are crops of larger photos (zoom-level difference); reals keep original JPEG traces; tested on the training generator only.
+Next: test this model on an unseen generator (ADM).
