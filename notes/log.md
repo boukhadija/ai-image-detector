@@ -143,3 +143,11 @@ For one true-negative example with layers 2–4 randomized:
 1. Set up Google Colab for cross-generator evaluation using a small balanced GenImage subset.
 2. Measure classification accuracy after each randomization stage.
 3. Continue evaluating Grad-CAM reliability and documenting limitations.
+
+## November 26, 2026 —GenImage BigGAN test (n = 500 per class, seed 42)
+Fairness table: all real images are JPEG (≈500×375); all fakes are PNG at 128×128.
+Original: balanced accuracy 49.3%, ROC-AUC 0.334, 97.9% called FAKE.
+Shrunk to 32×32: balanced accuracy 46.6%, AUC 0.464, 44.6% called FAKE.
+JPEG 96: no change (AUC 0.336).
+Conclusion: an AUC below 0.5 means the model ranks real images as more fake than fakes. Matching sharpness (32 px) removes this, leaving chance-level performance. The model likely relies on sharpness/upscaling cues learned from 32 px CIFAKE images, not on generator traces. Consistent with dataset biases reported by Grommelt et al. (2024) and limited cross-generator transfer (Ojha et al., 2023).
+Next: train on GenImage SD 1.4 with matched JPEG quality and size; test on other generators.
