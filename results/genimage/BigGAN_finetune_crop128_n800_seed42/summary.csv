@@ -1,0 +1,9 @@
+model,condition,n,balanced_accuracy_pct,roc_auc,real_recall_pct,fake_recall_pct,fake_prediction_pct,tn,fp,fn,tp,ece_10_bins
+CIFAKE_original,matched_crop128,997,50.92,0.501,5.43,96.4,95.49,27,470,18,482,0.469
+finetuned_crop128,matched_crop128,997,73.47,0.854,91.55,55.4,32.0,455,42,223,277,0.133
+CIFAKE_original,original_to_224,1000,49.3,0.334,1.4,97.2,97.9,7,493,14,486,0.4993
+finetuned_crop128,original_to_224,1000,72.7,0.853,89.0,56.4,33.7,445,55,218,282,0.1466
+CIFAKE_original,jpeg96_to_224,1000,49.0,0.336,1.4,96.6,97.6,7,493,17,483,0.4979
+finetuned_crop128,jpeg96_to_224,1000,72.9,0.854,89.0,56.8,33.9,445,55,216,284,0.1444
+CIFAKE_original,downsample_32_to_224,1000,46.6,0.464,52.0,41.2,44.6,260,240,294,206,0.4384
+finetuned_crop128,downsample_32_to_224,1000,50.2,0.481,69.4,31.0,30.8,347,153,345,155,0.3263

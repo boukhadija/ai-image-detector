@@ -1,0 +1,169 @@
+{
+  "run": "BigGAN_finetune_crop128_n800_seed42",
+  "generator": "BigGAN",
+  "train": true,
+  "size_match": true,
+  "crop": 128,
+  "seed": 42,
+  "dataset": "nebula/GenImage-arrow",
+  "test_images_per_class": 500,
+  "train_images_per_class": 800,
+  "original_checkpoint": "/content/drive/MyDrive/AI_Image_Detector/checkpoints/resnet18_cifake.pt",
+  "finetuned_checkpoint": "/content/drive/MyDrive/AI_Image_Detector/checkpoints/resnet18_cifake_finetuned_biggan_crop128_seed42.pt",
+  "results": [
+    {
+      "model": "CIFAKE_original",
+      "condition": "matched_crop128",
+      "n": 997,
+      "balanced_accuracy_pct": 50.92,
+      "roc_auc": 0.501,
+      "real_recall_pct": 5.43,
+      "fake_recall_pct": 96.4,
+      "fake_prediction_pct": 95.49,
+      "tn": 27,
+      "fp": 470,
+      "fn": 18,
+      "tp": 482,
+      "ece_10_bins": 0.469
+    },
+    {
+      "model": "finetuned_crop128",
+      "condition": "matched_crop128",
+      "n": 997,
+      "balanced_accuracy_pct": 73.47,
+      "roc_auc": 0.854,
+      "real_recall_pct": 91.55,
+      "fake_recall_pct": 55.4,
+      "fake_prediction_pct": 32.0,
+      "tn": 455,
+      "fp": 42,
+      "fn": 223,
+      "tp": 277,
+      "ece_10_bins": 0.133
+    },
+    {
+      "model": "CIFAKE_original",
+      "condition": "original_to_224",
+      "n": 1000,
+      "balanced_accuracy_pct": 49.3,
+      "roc_auc": 0.334,
+      "real_recall_pct": 1.4,
+      "fake_recall_pct": 97.2,
+      "fake_prediction_pct": 97.9,
+      "tn": 7,
+      "fp": 493,
+      "fn": 14,
+      "tp": 486,
+      "ece_10_bins": 0.4993
+    },
+    {
+      "model": "finetuned_crop128",
+      "condition": "original_to_224",
+      "n": 1000,
+      "balanced_accuracy_pct": 72.7,
+      "roc_auc": 0.853,
+      "real_recall_pct": 89.0,
+      "fake_recall_pct": 56.4,
+      "fake_prediction_pct": 33.7,
+      "tn": 445,
+      "fp": 55,
+      "fn": 218,
+      "tp": 282,
+      "ece_10_bins": 0.1466
+    },
+    {
+      "model": "CIFAKE_original",
+      "condition": "jpeg96_to_224",
+      "n": 1000,
+      "balanced_accuracy_pct": 49.0,
+      "roc_auc": 0.336,
+      "real_recall_pct": 1.4,
+      "fake_recall_pct": 96.6,
+      "fake_prediction_pct": 97.6,
+      "tn": 7,
+      "fp": 493,
+      "fn": 17,
+      "tp": 483,
+      "ece_10_bins": 0.4979
+    },
+    {
+      "model": "finetuned_crop128",
+      "condition": "jpeg96_to_224",
+      "n": 1000,
+      "balanced_accuracy_pct": 72.9,
+      "roc_auc": 0.854,
+      "real_recall_pct": 89.0,
+      "fake_recall_pct": 56.8,
+      "fake_prediction_pct": 33.9,
+      "tn": 445,
+      "fp": 55,
+      "fn": 216,
+      "tp": 284,
+      "ece_10_bins": 0.1444
+    },
+    {
+      "model": "CIFAKE_original",
+      "condition": "downsample_32_to_224",
+      "n": 1000,
+      "balanced_accuracy_pct": 46.6,
+      "roc_auc": 0.464,
+      "real_recall_pct": 52.0,
+      "fake_recall_pct": 41.2,
+      "fake_prediction_pct": 44.6,
+      "tn": 260,
+      "fp": 240,
+      "fn": 294,
+      "tp": 206,
+      "ece_10_bins": 0.4384
+    },
+    {
+      "model": "finetuned_crop128",
+      "condition": "downsample_32_to_224",
+      "n": 1000,
+      "balanced_accuracy_pct": 50.2,
+      "roc_auc": 0.481,
+      "real_recall_pct": 69.4,
+      "fake_recall_pct": 31.0,
+      "fake_prediction_pct": 30.8,
+      "tn": 347,
+      "fp": 153,
+      "fn": 345,
+      "tp": 155,
+      "ece_10_bins": 0.3263
+    }
+  ],
+  "paired_change": [
+    {
+      "condition": "matched_crop128",
+      "balanced_accuracy_change_pp": 22.56,
+      "ci95_low_pp": 19.75,
+      "ci95_high_pp": 25.27
+    },
+    {
+      "condition": "original_to_224",
+      "balanced_accuracy_change_pp": 23.4,
+      "ci95_low_pp": 20.9,
+      "ci95_high_pp": 26.1
+    },
+    {
+      "condition": "jpeg96_to_224",
+      "balanced_accuracy_change_pp": 23.9,
+      "ci95_low_pp": 21.4,
+      "ci95_high_pp": 26.7
+    },
+    {
+      "condition": "downsample_32_to_224",
+      "balanced_accuracy_change_pp": 3.6,
+      "ci95_low_pp": 0.2,
+      "ci95_high_pp": 7.1
+    }
+  ],
+  "limitations": [
+    "Small samples; results are preliminary, not a full benchmark.",
+    "Streaming shuffle is not a uniform sample of the full train split.",
+    "Re-encoding cannot remove existing JPEG traces in real images.",
+    "With size matching, real images are 128 px crops (part of the photo); small images are skipped.",
+    "Hash checks catch exact duplicates only, not near-duplicates.",
+    "Testing on the training generator does not show cross-generator generalization."
+  ]
+}
