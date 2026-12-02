@@ -67,6 +67,22 @@ python evaluate_frequency.py --checkpoint checkpoints/frequency_features.joblib
 
 The frequency pipeline resizes RGB images to 32×32, summarizes each channel's FFT magnitudes into radial bands, and appends the low-frequency 8×8 DCT coefficients. A standardized logistic-regression model is fit on the training split, with validation accuracy reported and the model plus feature settings saved to the checkpoint. Tune the feature resolution and classifier with `--image-size`, `--fft-bins`, `--dct-size`, and `--regularization`. The test split is only used by `evaluate_frequency.py`.
 
+The same corruption benchmark supports the CIFAKE ResNet-18 checkpoint:
+
+```bash
+python evaluate_robustness.py --model resnet18 --checkpoint checkpoints/resnet18_finetuned.pt --output reports/resnet18_robustness.csv --device auto
+```
+
+It evaluates the held-out CIFAKE test images under the same JPEG, resize, blur, and synthetic screenshot conditions and writes clean accuracy and drops in percentage points to CSV. The existing frequency-model command remains available with `--model frequency`.
+
+`evaluate.py` also fits a single temperature using validation logits only, then reports uncalibrated and temperature-scaled test ECE and saves a test reliability diagram:
+
+```bash
+python evaluate.py --checkpoint checkpoints/resnet18_finetuned.pt --device auto
+```
+
+The diagram defaults to `reports/<checkpoint-name>_reliability.png`; override its location with `--reliability-diagram`. ECE uses 15 equal-width confidence bins. Calibration is measured on the held-out test split, while temperature selection uses validation data to avoid fitting calibration on test labels.
+
 To create and open a visualization for a dataset image, run:
 
 ```bash

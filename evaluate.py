@@ -9,6 +9,11 @@ import torch
 from sklearn.metrics import accuracy_score, f1_score, roc_auc_score, precision_score, recall_score, confusion_matrix
 
 from models.detector import create_model
+from src.calibration import (
+    expected_calibration_error,
+    fit_temperature_scaling,
+    plot_reliability_diagram,
+)
 from src.dataset import create_dataloaders
 from train import choose_device
 
@@ -20,6 +25,12 @@ def main() -> None:
 	parser.add_argument("--batch-size", type=int, default=128)
 	parser.add_argument("--num-workers", type=int, default=0)
 	parser.add_argument("--device", choices=("auto", "cpu", "cuda", "mps"), default="auto")
+	parser.add_argument(
+		"--reliability-diagram",
+		type=Path,
+		default=None,
+		help="Output PNG path (default: reports/<checkpoint-name>_reliability.png)",
+	)
 	args = parser.parse_args()
 	if not args.checkpoint.is_file():
 		parser.error(f"Checkpoint does not exist: {args.checkpoint}")
@@ -42,12 +53,26 @@ def main() -> None:
 	model = create_model(model_name, num_classes=len(class_to_idx), pretrained=False).to(device)
 	model.load_state_dict(checkpoint["model_state_dict"])
 	model.eval()
+	validation_logits = []
+	validation_labels = []
+	with torch.inference_mode():
+		for images, labels in loaders["val"]:
+			validation_logits.append(model(images.to(device)).cpu())
+			validation_labels.append(labels)
+	if not validation_logits:
+		raise ValueError("The validation split is empty")
+	validation_logits = torch.cat(validation_logits)
+	validation_labels = torch.cat(validation_labels)
+	temperature = fit_temperature_scaling(validation_logits, validation_labels)
+
 	all_labels = []
 	all_predictions = []
 	all_fake_scores = []
+	test_logits = []
 	with torch.inference_mode():
 		for images, labels in loaders["test"]:
 			logits = model(images.to(device))
+			test_logits.append(logits.cpu())
 			all_labels.extend(labels.tolist())
 			all_predictions.extend(logits.argmax(dim=1).cpu().tolist())
 			all_fake_scores.extend(torch.softmax(logits, dim=1)[:, class_to_idx["fake"]].cpu().tolist())
@@ -73,6 +98,25 @@ def main() -> None:
 	print(f"Test images: {len(all_labels)}; checkpoint epoch: {checkpoint['epoch']}")
 	for metric_name, metric_value in metrics.items():
 		print(f"{metric_name}: {metric_value:.4f}")
+	combined_test_logits = torch.cat(test_logits)
+	test_labels = torch.tensor(all_labels)
+	raw_ece = expected_calibration_error(combined_test_logits, test_labels)
+	calibrated_ece = expected_calibration_error(
+		combined_test_logits, test_labels, temperature=temperature
+	)
+	print(f"Validation-fitted temperature: {temperature:.4f}")
+	print(f"Test ECE (uncalibrated): {raw_ece:.4f}")
+	print(f"Test ECE (temperature scaled): {calibrated_ece:.4f}")
+	plot_path = args.reliability_diagram or (
+		Path("reports") / f"{args.checkpoint.stem}_reliability.png"
+	)
+	plot_reliability_diagram(
+		combined_test_logits,
+		test_labels,
+		plot_path,
+		temperature=temperature,
+	)
+	print(f"Reliability diagram saved to {plot_path}")
 	print(f"TP: {tp}")
 	print(f"FN: {fn}")
 	print(f"FP: {fp}")
