@@ -1,0 +1,9 @@
+{
+  "final_score": "mix_0.6",
+  "backbone": "clipL",
+  "crops": 5,
+  "clip_weight": 0.6,
+  "blur_cut": 52.20185737609864,
+  "confidence_band": 0.10859435870173641,
+  "min_side": 128
+}

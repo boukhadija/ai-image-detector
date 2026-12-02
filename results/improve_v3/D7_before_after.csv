@@ -1,0 +1,13 @@
+seen,condition,v2_clipB_1crop,clipL_1crop,clipL_5crop,final_no_abstain,coverage_pct,final_on_answered
+False,blur,51.9,52.4,50.5,50.0,38.6,50.0
+False,crop128_jpeg96,78.8,82.9,87.0,86.6,64.8,95.2
+False,jpeg75,61.9,67.9,71.9,73.6,57.0,79.6
+False,original,52.4,61.4,61.4,60.1,79.5,58.0
+False,resize32,50.1,49.7,49.7,49.8,0.0,
+False,screenshot_sim,56.2,67.9,68.6,69.9,65.7,75.3
+True,blur,52.4,52.1,49.8,49.8,36.9,49.8
+True,crop128_jpeg96,83.2,87.1,88.1,89.6,75.8,94.2
+True,jpeg75,68.7,73.8,79.7,81.4,68.1,88.5
+True,original,55.1,67.6,67.6,64.1,82.2,61.3
+True,resize32,50.1,49.9,49.9,50.1,0.0,
+True,screenshot_sim,66.4,74.4,74.8,75.9,72.8,83.5
