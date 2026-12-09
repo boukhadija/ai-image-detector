@@ -1,0 +1,10 @@
+{
+  "version": "v3.1",
+  "backbone": "clipL",
+  "crops": 5,
+  "clip_weight": 0.6,
+  "blur_cut": 120.0,
+  "confidence_band": 0.10859435870173641,
+  "min_side": 128,
+  "notes": "Same as results/improve_v3/D_final_rules.json except blur_cut. v3 used 52.2 (5th percentile of clean validation sharpness) and missed many blurry images. v3.1 uses 120, chosen on validation only: it flags 90% of blurred validation images and 10% of clean ones. All other values come from notebook cells D5-D6."
+}

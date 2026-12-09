@@ -1,0 +1,58 @@
+{
+  "name": "AI image detector (CLIP ViT-L/14 + NPR ResNet-18)",
+  "rules_version": "v3.1",
+  "trained_on": [
+    "Stable Diffusion 1.4",
+    "BigGAN",
+    "ADM",
+    "GLIDE"
+  ],
+  "tested_on_unseen": [
+    "Midjourney",
+    "VQDM",
+    "Wukong",
+    "Stable Diffusion 1.5"
+  ],
+  "test_images_per_generator": 400,
+  "source": "results/improve_v3/D7_before_after.csv (notebook Section D, unseen generators, measured once)",
+  "rules_note": "Measured with rules v3 (blur cut 52). v3.1 only makes the blur rule stricter (cut 120, chosen on validation data); it was not re-measured on the test set.",
+  "results_unseen": [
+    {
+      "condition": "Clean image",
+      "accuracy_all": 86.6,
+      "accuracy_answered": 95.2,
+      "answered_pct": 64.8
+    },
+    {
+      "condition": "JPEG quality 75",
+      "accuracy_all": 73.6,
+      "accuracy_answered": 79.6,
+      "answered_pct": 57.0
+    },
+    {
+      "condition": "Screenshot (simulated)",
+      "accuracy_all": 69.9,
+      "accuracy_answered": 75.3,
+      "answered_pct": 66.0
+    },
+    {
+      "condition": "Blurred",
+      "accuracy_all": 50.0,
+      "accuracy_answered": 50.0,
+      "answered_pct": 38.6
+    },
+    {
+      "condition": "Tiny (32 px)",
+      "accuracy_all": 49.8,
+      "accuracy_answered": null,
+      "answered_pct": 0.0
+    }
+  ],
+  "limits": [
+    "Blur erases the traces the models use; blurry images tend to look fake to the model.",
+    "Images under 128 px are refused.",
+    "Screenshots were simulated (half size + JPEG 85), not captured on real devices.",
+    "400 test images per generator: each number can be off by about 5 points.",
+    "Newer generators than those in GenImage may behave differently."
+  ]
+}
