@@ -1,0 +1,997 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Image Detector</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet"
+    href="https://fonts.googleapis.com/css2?family=Bangers&family=Inter:wght@400;600;800&display=swap">
+  <style>
+    :root {
+      --ink: #14101f;
+      --paper: #fbf6ea;
+      --purple: #4b1d8f;
+      --purple-2: #7b3fe4;
+      --gold: #f5b700;
+      --real: #0f8a6b;
+      --fake: #c2185b;
+      --unsure: #5b5770;
+      --muted: #4a4560;
+      --shadow: 6px 6px 0 var(--ink);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      color: var(--ink);
+      font-family: Inter, Arial, sans-serif;
+      background-color: #f1ecfb;
+    }
+
+    main {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+    }
+
+    .display {
+      font-family: Bangers, Impact, "Arial Black", sans-serif;
+      letter-spacing: 1.5px;
+      font-weight: 400;
+    }
+
+    header.hero {
+      background: var(--purple);
+      color: var(--paper);
+      border: 4px solid var(--ink);
+      box-shadow: var(--shadow);
+      padding: 22px 28px;
+      transform: skewX(-3deg);
+      margin-bottom: 30px;
+    }
+
+    header.hero>* {
+      transform: skewX(3deg);
+    }
+
+    header.hero h1 {
+      font-size: clamp(40px, 7vw, 72px);
+      margin: 0;
+      line-height: 0.95;
+      color: var(--gold);
+      text-shadow: 4px 4px 0 var(--ink);
+    }
+
+    header.hero p {
+      margin: 10px 0 0;
+      font-size: 18px;
+      max-width: 760px;
+    }
+
+    .panel {
+      background: #fff;
+      border: 4px solid var(--ink);
+      box-shadow: var(--shadow);
+      padding: 20px;
+    }
+
+    .panel h2 {
+      font-size: 30px;
+      margin: 0 0 12px;
+      color: var(--purple);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr;
+      gap: 28px;
+      align-items: start;
+    }
+
+    @media (max-width: 860px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+
+      header.hero {
+        transform: none;
+      }
+
+      header.hero>* {
+        transform: none;
+      }
+    }
+
+    .drop {
+      display: block;
+      border: 4px dashed var(--purple);
+      padding: 26px;
+      text-align: center;
+      cursor: pointer;
+      background: repeating-linear-gradient(-45deg, #fff, #fff 12px, #f4effe 12px, #f4effe 24px);
+    }
+
+    .drop:hover,
+    .drop.over,
+    .drop:focus-within {
+      border-style: solid;
+      background: #efe6ff;
+    }
+
+    .drop input {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+    }
+
+    .drop .big {
+      font-size: 30px;
+      color: var(--purple);
+      display: block;
+    }
+
+    .drop small {
+      color: var(--muted);
+    }
+
+    .preview {
+      margin-top: 16px;
+      border: 4px solid var(--ink);
+      background: var(--paper);
+      min-height: 60px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .preview canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .caption {
+      font-size: 13px;
+      color: var(--muted);
+      margin: 8px 2px 0;
+    }
+
+    .verdict-wrap {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      min-height: 150px;
+    }
+
+    .burst {
+      flex: 0 0 150px;
+      height: 150px;
+      display: grid;
+      place-items: center;
+      text-align: center;
+      background: var(--unsure);
+      color: #fff;
+      border: 0;
+      transform: rotate(-8deg);
+      clip-path: polygon(50% 0%, 61% 14%, 79% 6%, 79% 25%, 98% 28%, 87% 44%, 100% 58%, 82% 65%, 86% 84%, 67% 81%,
+          57% 100%, 45% 85%, 27% 95%, 25% 76%, 5% 74%, 14% 57%, 0% 42%, 18% 34%, 14% 14%, 34% 17%);
+    }
+
+    .burst span {
+      font-size: 30px;
+      line-height: 0.95;
+      text-shadow: 2px 2px 0 var(--ink);
+      padding: 0 18px;
+    }
+
+    .burst.real {
+      background: var(--real);
+    }
+
+    .burst.fake {
+      background: var(--fake);
+    }
+
+    .burst.idle {
+      background: #d9d2ea;
+      color: var(--ink);
+    }
+
+    .burst.idle span {
+      text-shadow: none;
+    }
+
+    .burst.busy {
+      animation: wobble 0.6s ease-in-out infinite alternate;
+    }
+
+    @keyframes wobble {
+      from {
+        transform: rotate(-10deg) scale(0.96);
+      }
+
+      to {
+        transform: rotate(-4deg) scale(1.03);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .burst.busy {
+        animation: none;
+      }
+    }
+
+    .verdict-text p {
+      margin: 0 0 6px;
+      font-size: 17px;
+    }
+
+    .verdict-text .error {
+      color: var(--fake);
+      font-weight: 800;
+    }
+
+    .meter {
+      margin: 18px 0 6px;
+      height: 22px;
+      border: 3px solid var(--ink);
+      background: #fff;
+      position: relative;
+    }
+
+    .meter .fill {
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: 0;
+      background: var(--purple-2);
+      transition: width 0.5s;
+    }
+
+    .meter .band {
+      position: absolute;
+      top: -3px;
+      bottom: -3px;
+      background: rgba(91, 87, 112, 0.18);
+      border-left: 2px dashed var(--ink);
+      border-right: 2px dashed var(--ink);
+    }
+
+    .scale {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .checks {
+      list-style: none;
+      padding: 0;
+      margin: 18px 0 0;
+    }
+
+    .checks li {
+      display: flex;
+      gap: 10px;
+      align-items: baseline;
+      padding: 8px 0;
+      border-top: 2px solid var(--ink);
+      font-size: 15px;
+    }
+
+    .tag {
+      font-family: Bangers, Impact, sans-serif;
+      letter-spacing: 1px;
+      font-size: 16px;
+      padding: 1px 8px;
+      border: 2px solid var(--ink);
+      min-width: 52px;
+      text-align: center;
+    }
+
+    .tag.pass {
+      background: var(--gold);
+    }
+
+    .tag.fail {
+      background: var(--fake);
+      color: #fff;
+    }
+
+    .tag.info {
+      background: #e9e3f7;
+    }
+
+    .checks .val {
+      margin-left: auto;
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+    }
+
+    .history {
+      margin-top: 30px;
+    }
+
+    .strip {
+      display: flex;
+      gap: 14px;
+      overflow-x: auto;
+      padding: 4px 4px 10px;
+    }
+
+    .thumb {
+      flex: 0 0 120px;
+      border: 3px solid var(--ink);
+      background: #fff;
+      box-shadow: 3px 3px 0 var(--ink);
+      cursor: pointer;
+      padding: 0;
+      text-align: left;
+      font: inherit;
+      color: inherit;
+    }
+
+    .thumb img {
+      display: block;
+      width: 100%;
+      height: 84px;
+      object-fit: cover;
+    }
+
+    .thumb div {
+      font-size: 12px;
+      padding: 4px 6px;
+      font-weight: 800;
+    }
+
+    section.info {
+      margin-top: 34px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 28px;
+    }
+
+    @media (max-width: 860px) {
+      section.info {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .steps {
+      counter-reset: s;
+      list-style: none;
+      padding: 0;
+      margin: 0;
+    }
+
+    .steps li {
+      counter-increment: s;
+      padding: 8px 0 8px 46px;
+      position: relative;
+      font-size: 15px;
+      line-height: 1.45;
+    }
+
+    .steps li::before {
+      content: counter(s);
+      position: absolute;
+      left: 0;
+      top: 6px;
+      width: 32px;
+      height: 32px;
+      display: grid;
+      place-items: center;
+      font-family: Bangers, Impact, sans-serif;
+      font-size: 20px;
+      background: var(--gold);
+      border: 3px solid var(--ink);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+
+    th,
+    td {
+      padding: 7px 6px;
+      border-bottom: 2px solid var(--ink);
+      text-align: left;
+    }
+
+    th {
+      background: var(--purple);
+      color: var(--paper);
+      font-weight: 600;
+    }
+
+    td.num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .limits {
+      margin: 12px 0 0;
+      padding-left: 18px;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    footer {
+      margin-top: 34px;
+      font-size: 13px;
+      color: var(--muted);
+      text-align: center;
+    }
+
+    .panel-head {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .gecko-zone {
+      position: relative;
+      width: 120px;
+      height: 92px;
+      flex: 0 0 120px;
+      margin-top: -14px;
+    }
+
+    .gecko {
+      width: 120px;
+      height: 92px;
+      display: block;
+      transform-origin: 50% 80%;
+    }
+
+    .gecko .tail {
+      transform-origin: 30px 62px;
+    }
+
+    .gecko .eye-lid {
+      transform-origin: center;
+      transform: scaleY(0);
+    }
+
+    .gecko.waiting .tail {
+      animation: tap 0.5s ease-in-out infinite alternate;
+    }
+
+    .gecko.waiting {
+      animation: bob 1s ease-in-out infinite;
+    }
+
+    .gecko.waiting .eye-lid {
+      animation: blink 2.4s infinite;
+    }
+
+    .gecko.drama {
+      animation: drama 1.2s cubic-bezier(.3, 1.4, .5, 1) both;
+    }
+
+    @keyframes tap {
+      from {
+        transform: rotate(-12deg);
+      }
+
+      to {
+        transform: rotate(14deg);
+      }
+    }
+
+    @keyframes bob {
+
+      0%,
+      100% {
+        transform: translateY(0);
+      }
+
+      50% {
+        transform: translateY(-4px);
+      }
+    }
+
+    @keyframes blink {
+
+      0%,
+      92%,
+      100% {
+        transform: scaleY(0);
+      }
+
+      95% {
+        transform: scaleY(1);
+      }
+    }
+
+    @keyframes drama {
+      0% {
+        transform: translateY(0) rotate(0) scale(1);
+      }
+
+      30% {
+        transform: translateY(-26px) rotate(-200deg) scale(1.1);
+      }
+
+      55% {
+        transform: translateY(-10px) rotate(-360deg) scale(1.15);
+      }
+
+      75% {
+        transform: translateY(0) rotate(-372deg) scale(1.05) skewX(-8deg);
+      }
+
+      100% {
+        transform: translateY(0) rotate(-360deg) scale(1) skewX(-6deg);
+      }
+    }
+
+    .bubble {
+      position: absolute;
+      right: 108px;
+      top: -8px;
+      white-space: nowrap;
+      background: #fff;
+      border: 3px solid var(--ink);
+      padding: 4px 10px;
+      font-size: 20px;
+      box-shadow: 3px 3px 0 var(--ink);
+      opacity: 0;
+      transform: scale(0.6);
+      transition: 0.25s;
+      pointer-events: none;
+    }
+
+    .bubble::after {
+      content: "";
+      position: absolute;
+      right: -12px;
+      top: 12px;
+      border: 7px solid transparent;
+      border-left-color: var(--ink);
+    }
+
+    .bubble.show {
+      opacity: 1;
+      transform: scale(1) rotate(-4deg);
+    }
+
+    .think {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      pointer-events: none;
+      background: rgba(20, 16, 31, 0.35);
+    }
+
+    .think[hidden] {
+      display: none;
+    }
+
+    .think .words {
+      text-align: center;
+      transform: rotate(-6deg);
+    }
+
+    .think .jp,
+    .think .en {
+      display: block;
+      font-family: Bangers, Impact, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      color: var(--gold);
+      -webkit-text-stroke: 2px var(--ink);
+      text-shadow: 4px 4px 0 var(--ink);
+      letter-spacing: 3px;
+    }
+
+    .think .jp {
+      font-size: clamp(34px, 7vw, 64px);
+      font-weight: 800;
+      animation: pulse 0.7s ease-in-out infinite alternate;
+    }
+
+    .think .en {
+      font-size: clamp(22px, 4vw, 38px);
+      color: #fff;
+      animation: pulse 0.7s ease-in-out infinite alternate-reverse;
+    }
+
+    .think .jp span {
+      display: inline-block;
+      animation: pop 0.9s ease-in-out infinite;
+    }
+
+    .think .jp span:nth-child(2) {
+      animation-delay: 0.15s;
+    }
+
+    .think .jp span:nth-child(3) {
+      animation-delay: 0.3s;
+    }
+
+    .think .jp span:nth-child(4) {
+      animation-delay: 0.45s;
+    }
+
+    @keyframes pulse {
+      from {
+        transform: scale(0.94);
+      }
+
+      to {
+        transform: scale(1.06);
+      }
+    }
+
+    @keyframes pop {
+
+      0%,
+      100% {
+        transform: translateY(0);
+      }
+
+      40% {
+        transform: translateY(-10px) rotate(-6deg);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+
+      .gecko.waiting,
+      .gecko.waiting .tail,
+      .gecko.drama,
+      .think .jp,
+      .think .en,
+      .think .jp span {
+        animation: none;
+      }
+    }
+
+    .reveal {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0;
+      background: repeating-conic-gradient(from 0deg at 50% 50%, rgba(245, 183, 0, 0.85) 0deg 4deg, rgba(255, 247, 214, 0.9) 4deg 9deg);
+    }
+
+    .reveal::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 50% 50%, #fff7d6 0 18%, transparent 55%);
+    }
+
+    .reveal.on {
+      animation: flash 1.3s ease-out both;
+    }
+
+    @keyframes flash {
+      0% {
+        opacity: 0;
+        transform: scale(0.6) rotate(-10deg);
+      }
+
+      25% {
+        opacity: 1;
+      }
+
+      70% {
+        opacity: 0.9;
+        transform: scale(1.15) rotate(6deg);
+      }
+
+      100% {
+        opacity: 0;
+        transform: scale(1.3) rotate(10deg);
+      }
+    }
+
+    .gecko .arm {
+      opacity: 0;
+      transform-origin: 70px 58px;
+    }
+
+    .gecko.drama .arm {
+      animation: point 1.2s ease-out both;
+    }
+
+    @keyframes point {
+
+      0%,
+      45% {
+        opacity: 0;
+        transform: rotate(40deg);
+      }
+
+      70%,
+      100% {
+        opacity: 1;
+        transform: rotate(0);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+
+      .reveal.on,
+      .gecko.drama .arm {
+        animation: none;
+      }
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+    }
+  </style>
+</head>
+
+<body>
+  <main>
+    <header class="hero">
+      <h1 class="display">AI Image Detector</h1>
+      <p>Upload an image. Two models check it and give an honest answer: <b>real</b>, <b>fake</b>,
+        or <b>can’t tell</b> when the evidence is too weak.</p>
+    </header>
+
+    <div class="grid">
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="display">1. Your image</h2>
+          <div class="gecko-zone" aria-hidden="true">
+            <div class="bubble display" id="bubble">Ooh, we’re done!</div>
+            <svg class="gecko" id="gecko" viewBox="0 0 120 92">
+              <g class="tail">
+                <path d="M32 62 C14 64 6 52 12 42 C16 36 24 40 20 46" fill="none" stroke="#14101f" stroke-width="9"
+                  stroke-linecap="round" />
+                <path d="M32 62 C14 64 6 52 12 42 C16 36 24 40 20 46" fill="none" stroke="#2bb673" stroke-width="5"
+                  stroke-linecap="round" />
+              </g>
+              <path d="M40 74 l-8 12 M58 76 l2 13 M78 74 l8 12" stroke="#14101f" stroke-width="5"
+                stroke-linecap="round" />
+              <ellipse cx="58" cy="62" rx="30" ry="17" fill="#2bb673" stroke="#14101f" stroke-width="3" />
+              <ellipse cx="58" cy="67" rx="18" ry="8" fill="#bfe9c9" />
+              <circle cx="46" cy="56" r="3" fill="#f5b700" />
+              <circle cx="62" cy="52" r="3" fill="#f5b700" />
+              <circle cx="72" cy="60" r="2.5" fill="#f5b700" />
+              <ellipse cx="92" cy="44" rx="20" ry="16" fill="#2bb673" stroke="#14101f" stroke-width="3" />
+              <circle cx="88" cy="38" r="8" fill="#fff" stroke="#14101f" stroke-width="2.5" />
+              <circle cx="102" cy="38" r="8" fill="#fff" stroke="#14101f" stroke-width="2.5" />
+              <circle cx="90" cy="39" r="3.5" fill="#14101f" />
+              <circle cx="104" cy="39" r="3.5" fill="#14101f" />
+              <rect class="eye-lid" x="80" y="30" width="30" height="16" rx="8" fill="#2bb673" />
+              <path d="M88 52 q8 6 16 0" fill="none" stroke="#14101f" stroke-width="2.5" stroke-linecap="round" />
+              <path d="M72 30 l6 -8 l4 8 l6 -9 l3 9" fill="#7b3fe4" stroke="#14101f" stroke-width="2.5"
+                stroke-linejoin="round" />
+              <g class="arm">
+                <path d="M70 58 L112 70" stroke="#14101f" stroke-width="8" stroke-linecap="round" />
+                <path d="M70 58 L112 70" stroke="#2bb673" stroke-width="4" stroke-linecap="round" />
+                <circle cx="114" cy="70" r="4.5" fill="#2bb673" stroke="#14101f" stroke-width="2.5" />
+              </g>
+            </svg>
+          </div>
+        </div>
+        <label class="drop" id="drop">
+          <input type="file" id="file" accept="image/*,.heic">
+          <span class="display big">Drop an image here!</span>
+          <small>or click to choose · JPEG, PNG, WebP · max <span id="maxmb">15</span> MB</small>
+        </label>
+        <div class="preview" id="previewBox" hidden>
+          <canvas id="canvas" aria-label="Uploaded image with the 5 analysed parts marked"></canvas>
+          <div class="reveal" id="reveal"></div>
+          <div class="think" id="think" hidden>
+
+            <div class="words"><span class="jp"><span>ゴ</span><span>ゴ</span><span>ゴ</span><span>…</span></span><span
+                class="en">Analyzing!</span></div>
+          </div>
+        </div>
+        <p class="caption" id="caption" hidden>The 5 boxes are the parts the models looked at (never squeezed).
+          Each number is that part’s chance of being fake.</p>
+      </div>
+
+      <div class="panel" aria-live="polite">
+        <h2 class="display">2. Verdict</h2>
+        <div class="verdict-wrap">
+          <div class="burst idle display" id="burst"><span id="burstText">Waiting…</span></div>
+          <div class="verdict-text">
+            <p id="message">Upload an image to start.</p>
+            <p id="sub" class="caption"></p>
+          </div>
+        </div>
+        <div id="details" hidden>
+          <div class="meter" aria-hidden="true">
+            <div class="band" id="band"></div>
+            <div class="fill" id="fill"></div>
+          </div>
+          <div class="scale"><span>Real</span><span id="pval"></span><span>Fake</span></div>
+          <p class="caption">The shaded zone in the middle is “can’t tell”: the models are too unsure there.</p>
+          <ul class="checks" id="checks"></ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel history" id="historyPanel" hidden>
+      <h2 class="display">Earlier images</h2>
+      <div class="strip" id="strip"></div>
+    </div>
+
+    <section class="info">
+      <div class="panel">
+        <h2 class="display">How it works</h2>
+        <ol class="steps">
+          <li><b>Remove shortcuts.</b> PNG files get the same JPEG history as photos, so the file type cannot give the
+            answer away.</li>
+          <li><b>Look closely, never squeeze.</b> Five 128 px parts are cut from the image: the center and the 4
+            corners.</li>
+          <li><b>Two experts.</b> CLIP ViT-L/14 judges the content; an NPR ResNet looks for pixel traces left by AI
+            up-sampling. Their answers are mixed 60 / 40.</li>
+          <li><b>Be honest.</b> Too small, too blurry, or too unsure? The app says so instead of guessing.</li>
+        </ol>
+      </div>
+      <div class="panel">
+        <h2 class="display">Accuracy &amp; limits</h2>
+        <p class="caption" id="cardIntro">Tested on 4 AI generators the models never saw during training.</p>
+        <table>
+          <thead>
+            <tr>
+              <th>Image type</th>
+              <th class="num">All images</th>
+              <th class="num">When it answers</th>
+              <th class="num">Answers</th>
+            </tr>
+          </thead>
+          <tbody id="cardRows">
+            <tr>
+              <td colspan="4">Loading…</td>
+            </tr>
+          </tbody>
+        </table>
+        <ul class="limits" id="limits"></ul>
+      </div>
+    </section>
+
+    <footer>Research prototype (CUNY Hunter capstone). A detector gives evidence, not proof. <span id="version"></span>
+    </footer>
+  </main>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    const canvas = $('canvas'), ctx = canvas.getContext('2d');
+    const COLORS = { real: '#0f8a6b', fake: '#c2185b', other: '#5b5770' };
+    const LABELS = { real: 'Real!', fake: 'Fake!', "can't tell": "Can’t tell", 'too blurry': 'Too blurry', 'too small': 'Too small' };
+    let current = null;
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    function gecko(state) { $('gecko').setAttribute('class', 'gecko ' + state); $('bubble').classList.toggle('show', state === 'drama'); }
+    gecko('waiting');
+
+    fetch('/api/info').then(r => r.json()).then(info => {
+      $('maxmb').textContent = info.max_upload_mb;
+      $('version').textContent = '· model ' + info.model_version;
+      const card = info.model_card || {};
+      const pct = v => v === null || v === undefined ? '—' : v.toFixed(1) + '%';
+      $('cardRows').innerHTML = (card.results_unseen || []).map(r =>
+        `<tr><td>${r.condition}</td><td class="num">${pct(r.accuracy_all)}</td><td class="num">${pct(r.accuracy_answered)}</td><td class="num">${pct(r.answered_pct)}</td></tr>`
+      ).join('') || '<tr><td colspan="4">No model card found.</td></tr>';
+      $('limits').innerHTML = (card.limits || []).map(l => `<li>${l}</li>`).join('');
+      if (info.rules) {
+        const b = info.rules.confidence_band;
+        $('band').style.left = ((0.5 - b) * 100) + '%';
+        $('band').style.width = (2 * b * 100) + '%';
+      }
+    }).catch(() => { $('cardRows').innerHTML = '<tr><td colspan="4">Could not load model info.</td></tr>'; });
+
+    const drop = $('drop');
+    drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+    drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files[0]) analyse(e.dataTransfer.files[0]); });
+    $('file').addEventListener('change', e => { if (e.target.files[0]) analyse(e.target.files[0]); e.target.value = ''; });
+
+    function setBurst(kind, text) {
+      const burst = $('burst');
+      burst.className = 'burst display ' + kind;
+      $('burstText').textContent = text;
+    }
+
+    function draw(img, crops) {
+      canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+      ctx.drawImage(img, 0, 0);
+      if (!crops) return;
+      const lw = Math.max(3, Math.round(img.naturalWidth / 220));
+      crops.forEach(c => {
+        const [l, t, r, b] = c.box, w = r - l, h = b - t;
+        const fake = c.p_fake >= 0.5;
+        ctx.lineWidth = lw * 2; ctx.strokeStyle = '#14101f'; ctx.strokeRect(l, t, w, h);
+        ctx.lineWidth = lw; ctx.strokeStyle = fake ? COLORS.fake : COLORS.real; ctx.strokeRect(l, t, w, h);
+        const label = Math.round(c.p_fake * 100) + '%';
+        const size = Math.max(14, Math.round(w / 5));
+        ctx.font = `${size}px Bangers, Impact, sans-serif`;
+        const tw = ctx.measureText(label).width + 10;
+        ctx.fillStyle = '#14101f'; ctx.fillRect(l + lw, t + lw, tw + 3, size + 9);
+        ctx.fillStyle = fake ? COLORS.fake : COLORS.real; ctx.fillRect(l + lw, t + lw, tw, size + 6);
+        ctx.fillStyle = '#fff'; ctx.fillText(label, l + lw + 5, t + lw + size);
+      });
+    }
+
+    function checkRow(tag, text, value) {
+      return `<li><span class="tag ${tag}">${tag === 'pass' ? 'OK' : tag === 'fail' ? 'NO' : 'INFO'}</span><span>${text}</span><span class="val">${value}</span></li>`;
+    }
+
+    function show(data, img) {
+      const d = data.decision;
+      setBurst(d === 'real' ? 'real' : d === 'fake' ? 'fake' : 'other', LABELS[d] || d);
+      $('message').textContent = data.message;
+      $('sub').textContent = `${data.image.width} × ${data.image.height} ${data.image.format || ''} · ${(data.timing_ms.total_ms / 1000).toFixed(1)} s`;
+      $('fill').style.width = (data.p_fake * 100) + '%';
+      $('pval').textContent = `Chance of fake: ${(data.p_fake * 100).toFixed(1)}%`;
+      const c = data.checks;
+      const sure = Math.abs(data.p_fake - 0.5) >= c.confidence_band;
+      $('checks').innerHTML =
+        checkRow(c.min_side >= c.min_side_needed ? 'pass' : 'fail', 'Big enough', `${c.min_side} px (needs ${c.min_side_needed})`) +
+        checkRow(c.sharpness >= c.blur_cut ? 'pass' : 'fail', 'Sharp enough', `${c.sharpness} (needs ${c.blur_cut})`) +
+        checkRow(sure ? 'pass' : 'fail', 'Models confident', `${(Math.abs(data.p_fake - 0.5) * 200).toFixed(0)}% (needs ${(c.confidence_band * 200).toFixed(0)}%)`) +
+        checkRow('info', 'CLIP ViT-L/14 says fake', (data.scores.clip * 100).toFixed(1) + '%') +
+        checkRow('info', 'NPR ResNet says fake', (data.scores.npr * 100).toFixed(1) + '%');
+      $('details').hidden = false;
+      $('caption').hidden = false;
+      draw(img, data.crops);
+    }
+
+    function addHistory(entry) {
+      $('historyPanel').hidden = false;
+      const button = document.createElement('button');
+      button.className = 'thumb'; button.type = 'button';
+      const color = entry.data.decision === 'real' ? COLORS.real : entry.data.decision === 'fake' ? COLORS.fake : COLORS.other;
+      button.innerHTML = `<img alt="" src="${entry.url}"><div style="color:${color}">${LABELS[entry.data.decision]} · ${(entry.data.p_fake * 100).toFixed(0)}%</div>`;
+      button.setAttribute('aria-label', `Show earlier result: ${entry.data.decision}`);
+      button.addEventListener('click', () => { current = entry; $('previewBox').hidden = false; show(entry.data, entry.img); });
+      $('strip').prepend(button);
+    }
+
+    async function analyse(file) {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      const loaded = new Promise(res => { img.onload = res; img.onerror = res; });
+      img.src = url;
+      $('previewBox').hidden = false; $('details').hidden = true; $('caption').hidden = true;
+      setBurst('idle busy', 'Thinking…');
+      $('think').hidden = false;
+      gecko('waiting');
+      $('message').textContent = 'Analysing… the first image can take a few seconds.'; $('sub').textContent = '';
+      await loaded;
+      if (img.naturalWidth) draw(img, null);
+      let response, data;
+      try {
+        const form = new FormData(); form.append('file', file);
+        response = await fetch('/api/predict', { method: 'POST', body: form });
+        data = await response.json();
+      } catch (err) {
+        $('think').hidden = true;
+        setBurst('fake', 'Oops'); $('message').innerHTML = '<span class="error">Could not reach the server. Is it running?</span>'; return;
+      }
+      $('think').hidden = true;
+      if (!response.ok) {
+        setBurst('fake', 'Oops'); $('message').innerHTML = `<span class="error">${data.detail || 'Something went wrong.'}</span>`; return;
+      }
+      current = { url, img, data };
+      gecko('drama');                      // the gecko's dramatic reveal, then the result
+      const reveal = $('reveal'); reveal.classList.remove('on'); void reveal.offsetWidth; reveal.classList.add('on');
+      if (!calm) await wait(1300);
+      show(data, img);
+      setTimeout(() => gecko('waiting'), 1500);
+      addHistory(current);
+    }
+  </script>
+</body>
+
+</html>
