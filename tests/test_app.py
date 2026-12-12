@@ -26,7 +26,7 @@ from torch.utils.data import Dataset, DataLoader
 from torchvision import models, transforms as T
 
 from app import pipeline
-from app.detector import Detector, InvalidImageError, Rules, decide
+from app.detector import Detector, InvalidImageError, Rules, decide, temperature_scale
 
 ROOT = Path(__file__).resolve().parents[1]
 NOTEBOOK = ROOT / "notebooks" / "genimage_experiments_UNIFIED.ipynb"
@@ -121,6 +121,15 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(RULES.clip_weight, 0.6)
         self.assertEqual(RULES.min_side, 128)
 
+    def test_temperature_scaling_never_changes_a_decision(self):
+        """v3.2 must give exactly the v3.1 decision for every raw score."""
+
+        raw_band = json.loads((ROOT / "artifacts" / "rules.json").read_text())["confidence_band_raw"]
+        old_rules = Rules(clip_weight=0.6, blur_cut=120.0, confidence_band=raw_band, min_side=128, version="v3.1")
+        for p_raw in np.linspace(0.001, 0.999, 999):
+            p_new = float(temperature_scale(p_raw, RULES.temperature))
+            self.assertEqual(decide(p_raw, 500, 512, old_rules), decide(p_new, 500, 512, RULES), msg=f"p={p_raw}")
+        self.assertAlmostEqual(float(temperature_scale(0.5, RULES.temperature)), 0.5)
 
 class DetectorTests(unittest.TestCase):
     @classmethod

@@ -1,6 +1,6 @@
 {
   "name": "AI image detector (CLIP ViT-L/14 + NPR ResNet-18)",
-  "rules_version": "v3.1",
+  "rules_version": "v3.2",
   "trained_on": [
     "Stable Diffusion 1.4",
     "BigGAN",
@@ -15,7 +15,7 @@
   ],
   "test_images_per_generator": 400,
   "source": "results/improve_v3/D7_before_after.csv (notebook Section D, unseen generators, measured once)",
-  "rules_note": "Measured with rules v3 (blur cut 52). v3.1 only makes the blur rule stricter (cut 120, chosen on validation data); it was not re-measured on the test set.",
+  "rules_note": "Accuracy was measured with rules v3 (blur cut 52). v3.1 made the blur rule stricter (cut 120) and v3.2 added temperature scaling so the shown percentage is better calibrated. Both were chosen on validation data only. Temperature scaling does not change any decision; the stricter blur cut was not re-measured on the test set.",
   "results_unseen": [
     {
       "condition": "Clean image",

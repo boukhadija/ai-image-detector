@@ -44,6 +44,16 @@ class InvalidImageError(ValueError):
 
 def sigmoid(z):
     return 1.0 / (1.0 + np.exp(-np.clip(np.asarray(z, dtype=float), -40, 40)))
+"""
+50% stays exactly 50%, so nothing moves across the real/fake line.
+higher scores stay higher, so the order never changes.
+
+"""
+def temperature_scale(p, temperature: float) -> np.ndarray:
+    """sigmoid(logit(p) / T). T < 1 makes scores more extreme. p = 0.5 stays 0.5, and the order of
+    scores never changes, so every real/fake/can't-tell decision is the same as before scaling."""
+    p = np.clip(np.asarray(p, dtype=float), 1e-6, 1 - 1e-6)
+    return sigmoid(np.log(p / (1 - p)) / temperature)
 
 
 def calibrate(raw_scores, params: dict) -> np.ndarray:
@@ -58,15 +68,16 @@ class Rules:
     confidence_band: float
     min_side: int
     version: str
+    temperature: float = 1.0
 
     @classmethod
     def from_json(cls, path: Path) -> "Rules":
         data = json.loads(Path(path).read_text())
         return cls(clip_weight=float(data["clip_weight"]), blur_cut=float(data["blur_cut"]),
                    confidence_band=float(data["confidence_band"]), min_side=int(data["min_side"]),
-                   version=str(data.get("version", "unknown")))
-
-
+                   version=str(data.get("version", "unknown")),
+                   temperature=float(data.get("temperature", 1.0)))
+    
 def decide(p_fake: float, sharp: float, min_side: int, rules: Rules) -> str:
     """Same order as notebook cell D6: later rules win."""
     decision = "fake" if p_fake >= 0.5 else "real"
@@ -163,8 +174,9 @@ class Detector:
         times["npr_ms"] = (time.perf_counter() - start) * 1000
 
         w = self.rules.clip_weight
-        p_crops = w * p_clip + (1 - w) * p_npr
-        p_fake = float(w * p_clip.mean() + (1 - w) * p_npr.mean())
+        p_mix = float(w * p_clip.mean() + (1 - w) * p_npr.mean())     # same number as notebook D6
+        p_fake = float(temperature_scale(p_mix, self.rules.temperature))
+        p_crops = temperature_scale(w * p_clip + (1 - w) * p_npr, self.rules.temperature)
         decision = decide(p_fake, sharp, min_side, self.rules)
 
         # Crop boxes in the coordinates of the uploaded image (small images were enlarged first).
@@ -176,6 +188,7 @@ class Detector:
             "decision": decision,
             "message": MESSAGES[decision],
             "p_fake": round(p_fake, 4),
+            "p_fake_raw": round(p_mix, 4),
             "scores": {"clip": round(float(p_clip.mean()), 4), "npr": round(float(p_npr.mean()), 4)},
             "crops": [{"box": box, "p_fake": round(float(p), 4)} for box, p in zip(boxes, p_crops)],
             "checks": {"min_side": min_side, "min_side_needed": self.rules.min_side,
