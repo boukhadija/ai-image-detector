@@ -49,12 +49,59 @@ def harmonize_format(image: Image.Image, file_format: str | None) -> Image.Image
     image = image.convert("RGB")
     return image if file_format == "JPEG" else jpeg_roundtrip(image, 96)
 
+GRID_SIDE = {9: 3, 17: 4}   # 9 = 3x3 grid, 17 = 4x4 grid + the center (notebook cell F2)
 
-def crop_boxes(width: int, height: int) -> list[tuple[int, int, int, int]]:
-    """(left, top, right, bottom) of the 5 crops. Box 0 is the center crop."""
-    xs = [(width - CROP) // 2, 0, width - CROP, 0, width - CROP]
-    ys = [(height - CROP) // 2, 0, 0, height - CROP, height - CROP]
-    return [(x, y, x + CROP, y + CROP) for x, y in zip(xs, ys)][:N_CROPS]
+
+def crop_boxes(width: int, height: int, n_crops: int = N_CROPS) -> list[tuple[int, int, int, int]]:
+    """(left, top, right, bottom) of fixed-position crops. Box 0 is always the center crop.
+
+    5 = center + 4 corners (notebook D2). 9 or 17 = an evenly spread grid, exactly like
+    grid_crops() in notebook cell F2. The 9-crop grid contains the old 5 boxes.
+    """
+    center = ((width - CROP) // 2, (height - CROP) // 2)
+    if n_crops == 5:
+        xs = [center[0], 0, width - CROP, 0, width - CROP]
+        ys = [center[1], 0, 0, height - CROP, height - CROP]
+        return [(x, y, x + CROP, y + CROP) for x, y in zip(xs, ys)]
+    if n_crops not in GRID_SIDE:
+        raise ValueError(f"n_crops must be 5, 9, 17 or 'tex9', not {n_crops!r}")
+    n = GRID_SIDE[n_crops]
+    xs = np.linspace(0, width - CROP, n).round().astype(int)
+    ys = np.linspace(0, height - CROP, n).round().astype(int)
+    grid = [(int(x), int(y)) for y in ys for x in xs]
+    if n % 2 == 1:                       # the middle grid box IS the center: use it once
+        grid.pop((n * n) // 2)
+    return [(x, y, x + CROP, y + CROP) for x, y in [center] + grid]
+
+
+def texture_boxes(image: Image.Image, k: int = 9, n_poor: int = 2) -> list[tuple[int, int, int, int]]:
+    """Crops chosen by texture (TextureCrop / AIDE idea), exactly like texture_crops() in notebook F2.
+
+    Scan the WHOLE image in 128 px tiles every 64 px and measure detail (variance of the Laplacian).
+    Keep the center crop first (the blur check uses it), then the k-1-n_poor most detailed tiles,
+    where generators leave the most traces, and the n_poor flattest tiles.
+    """
+    width, height = image.size
+    center = ((width - CROP) // 2, (height - CROP) // 2)
+    xs = sorted(set(list(range(0, width - CROP + 1, CROP // 2)) + [width - CROP]))
+    ys = sorted(set(list(range(0, height - CROP + 1, CROP // 2)) + [height - CROP]))
+    gray = image.convert("L")
+    tiles = [(sharpness(gray.crop((x, y, x + CROP, y + CROP))), (x, y)) for y in ys for x in xs]
+    tiles = [t for t in tiles if t[1] != center]
+    tiles.sort(key=lambda t: t[0], reverse=True)
+    chosen = [t[1] for t in tiles[:k - 1 - n_poor]] + [t[1] for t in tiles[::-1][:n_poor]]
+    chosen = list(dict.fromkeys(chosen))                  # no duplicates
+    while len(chosen) < k - 1:                            # tiny images have few tiles
+        chosen.append(center)
+    return [(x, y, x + CROP, y + CROP) for x, y in [center] + chosen]
+
+
+def select_boxes(image: Image.Image, n_crops=N_CROPS) -> list[tuple[int, int, int, int]]:
+    """Boxes for an image that is already enlarged if small. n_crops: 5, 9, 17 or 'tex9'."""
+    if n_crops == "tex9":
+        return texture_boxes(image, 9)
+    return crop_boxes(*image.size, n_crops)
+
 
 
 def enlarge_if_small(image: Image.Image) -> Image.Image:
@@ -67,10 +114,15 @@ def enlarge_if_small(image: Image.Image) -> Image.Image:
     return image.resize(new_size, Image.Resampling.BICUBIC)
 
 
-def five_crops(image: Image.Image) -> list[Image.Image]:
-    """Center + 4 corner crops of 128 px, each with a JPEG-96 roundtrip."""
+def crops(image: Image.Image, n_crops=N_CROPS) -> list[Image.Image]:
+    """The 128 px crops the models look at, each with a JPEG-96 roundtrip. No resizing."""
     image = enlarge_if_small(image.convert("RGB"))
-    return [jpeg_roundtrip(image.crop(box), 96) for box in crop_boxes(*image.size)]
+    return [jpeg_roundtrip(image.crop(box), 96) for box in select_boxes(image, n_crops)]
+
+
+def five_crops(image: Image.Image) -> list[Image.Image]:
+    """Center + 4 corner crops (the notebook's five_crops, used by the parity test)."""
+    return crops(image, 5)
 
 
 def sharpness(image: Image.Image) -> float:
