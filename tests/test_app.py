@@ -110,16 +110,21 @@ class SameAsNotebookTests(unittest.TestCase):
 
 class RuleTests(unittest.TestCase):
     def test_order_of_rules(self):
-        self.assertEqual(decide(0.9, 500, 512, RULES), "fake")
-        self.assertEqual(decide(0.1, 500, 512, RULES), "real")
+        sure = RULES.confidence_band + (0.5 - RULES.confidence_band) / 2    # safely outside the "can't tell" zone
+        self.assertEqual(decide(0.5 + sure, 500, 512, RULES), "fake")
+        self.assertEqual(decide(0.5 - sure, 500, 512, RULES), "real")
         self.assertEqual(decide(0.52, 500, 512, RULES), "can't tell")
-        self.assertEqual(decide(0.9, 10, 512, RULES), "too blurry")
-        self.assertEqual(decide(0.9, 10, 64, RULES), "too small")     # too small wins over everything
+        self.assertEqual(decide(0.5 + sure, 10, 512, RULES), "too blurry")
+        self.assertEqual(decide(0.5 + sure, 10, 64, RULES), "too small")     # too small wins over everything
 
     def test_rules_file_values(self):
+        """Works for v3.2 and v4: the values must be sensible, whatever version is installed."""
         self.assertEqual(RULES.blur_cut, 120.0)
-        self.assertEqual(RULES.clip_weight, 0.6)
         self.assertEqual(RULES.min_side, 128)
+        self.assertTrue(0.0 <= RULES.clip_weight <= 1.0)
+        self.assertTrue(0.0 < RULES.confidence_band < 0.5)
+        self.assertTrue(RULES.temperature > 0)
+        self.assertIn(RULES.crops, (5, 9, 17, "tex9"))
 
     def test_temperature_scaling_never_changes_a_decision(self):
         """v3.2 must give exactly the v3.1 decision for every raw score."""
@@ -170,7 +175,7 @@ class DetectorTests(unittest.TestCase):
         result = self.detector.predict(data)
         for key in ("decision", "message", "p_fake", "scores", "crops", "checks", "image", "model_version", "timing_ms"):
             self.assertIn(key, result)
-        self.assertEqual(len(result["crops"]), 5)
+        self.assertEqual(len(result["crops"]), 9 if RULES.crops == "tex9" else RULES.crops)
         self.assertTrue(0.0 <= result["p_fake"] <= 1.0)
         self.assertEqual(result["crops"][0]["box"], [186, 123, 314, 251])   # center crop of 500x375
 
@@ -199,6 +204,37 @@ class DetectorTests(unittest.TestCase):
     def test_heic_gets_a_clear_message(self):
         with self.assertRaisesRegex(InvalidImageError, "HEIC"):
             self.detector.predict(b"\x00\x00\x00\x18ftypheic" + b"\x00" * 100)
+    def test_real_heic_photo_is_read(self):
+        """iPhone photos (HEIC) are read like any other photo when pillow-heif is installed."""
+        from app import detector as detector_module
+        if not detector_module.HEIC_SUPPORTED:
+            self.skipTest("pillow-heif not installed")
+        buffer = io.BytesIO()
+        Image.new("RGB", (400, 300), (10, 200, 30)).save(buffer, format="HEIF")
+        image, file_format = Detector.read_image(buffer.getvalue())
+        self.assertEqual((image.size, file_format), ((400, 300), "HEIF"))
+        self.assertIn(self.detector.predict(buffer.getvalue())["decision"],
+                      {"real", "fake", "can't tell", "too blurry"})
+
+        
+
+    def test_v4_settings_clip_only_and_texture_crops(self):
+        """v4 rules: tex9 crops and CLIP only (weight 1.0). The NPR model is skipped and the page hides it."""
+        import dataclasses
+        detector = stub_detector()
+        detector.rules = dataclasses.replace(RULES, crops="tex9", clip_weight=1.0)
+        result = detector.predict(make_image((640, 480), "JPEG")[0])
+        self.assertEqual(len(result["crops"]), 9)
+        self.assertIsNone(result["scores"]["npr"])
+        self.assertNotIn("npr_ms", result["timing_ms"])
+        self.assertAlmostEqual(result["p_fake_raw"], result["scores"]["clip"], places=3)
+
+    def test_16_bit_images_are_not_turned_white(self):
+        pixels = (np.random.default_rng(0).random((300, 400)) * 65535).astype(np.uint16)
+        buffer = io.BytesIO()
+        Image.fromarray(pixels).save(buffer, format="PNG")
+        image, _ = Detector.read_image(buffer.getvalue())
+        self.assertLess(np.asarray(image).mean(), 200)          # was 254.5 (all white) before the fix
 
     def test_grayscale_and_transparency_are_accepted(self):
         for mode in ("L", "RGBA"):

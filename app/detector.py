@@ -1,10 +1,10 @@
-"""The detector behind the app: CLIP ViT-L/14 + NPR ResNet-18, 5 crops, honest "I don't know" answers.
+"""The detector behind the app: CLIP ViT-L/14 (+ NPR ResNet-18), 128 px crops, honest "I don't know" answers.
 
-Recipe (chosen on validation data in notebook Section D, rules v3.1):
+Recipe (every setting is read from artifacts/rules.json; chosen on validation data in the notebook):
   1. Give PNG/lossless uploads a JPEG-96 history (removes the file-format shortcut).
-  2. Cut 5 crops of 128 px (center + 4 corners). Never squeeze the image.
-  3. Score each crop with CLIP-L + linear probe and with the NPR ResNet; calibrate; average.
-  4. Mix: p_fake = w * CLIP + (1 - w) * NPR.
+  2. Cut 128 px crops ("crops": 5, 9, 17 or "tex9" = chosen by texture). Never squeeze the image.
+  3. Score each crop with CLIP-L + linear probe and, if its weight is above 0, the NPR ResNet; calibrate; average.
+  4. Mix: p = w * CLIP + (1 - w) * NPR, then temperature scaling so the shown % is calibrated.
   5. Rules: too small -> too blurry -> not confident ("can't tell") -> real / fake.
 """
 
@@ -15,7 +15,6 @@ import json
 import time
 from dataclasses import dataclass
 from pathlib import Path
-
 import numpy as np
 import torch
 import torch.nn.functional as F
@@ -25,6 +24,15 @@ from torchvision import models
 from app import pipeline
 
 Image.MAX_IMAGE_PIXELS = 50_000_000   # refuse decompression bombs (about 7000 x 7000 px)
+
+try:  # iPhone photos are HEIC. pillow-heif teaches Pillow to open them (pip install pillow-heif).
+    from pillow_heif import register_heif_opener
+    register_heif_opener()
+    HEIC_SUPPORTED = True
+except ImportError:
+    HEIC_SUPPORTED = False
+
+HEIC_BRANDS = (b"ftypheic", b"ftypheix", b"ftyphevc", b"ftypmif1", b"ftypmsf1")
 
 REQUIRED_FILES = ("resnet_npr.pt", "clipL_probe.json", "calibrators.json", "rules.json")
 
@@ -44,11 +52,7 @@ class InvalidImageError(ValueError):
 
 def sigmoid(z):
     return 1.0 / (1.0 + np.exp(-np.clip(np.asarray(z, dtype=float), -40, 40)))
-"""
-50% stays exactly 50%, so nothing moves across the real/fake line.
-higher scores stay higher, so the order never changes.
 
-"""
 def temperature_scale(p, temperature: float) -> np.ndarray:
     """sigmoid(logit(p) / T). T < 1 makes scores more extreme. p = 0.5 stays 0.5, and the order of
     scores never changes, so every real/fake/can't-tell decision is the same as before scaling."""
@@ -121,7 +125,14 @@ class Detector:
         self.npr = npr_net.to(self.device).eval()
         self.npr_platt = calibrators["resnet_npr"]
         self.rules = rules
-        self.model_version = f"clipL14+npr_mix_{rules.version}"
+    @property
+    def uses_npr(self) -> bool:
+        """v4 uses CLIP only (weight 1.0): then the NPR model is skipped."""
+        return self.rules.clip_weight < 1.0
+
+    @property
+    def model_version(self) -> str:
+        return f"clipL14+npr_mix_{self.rules.version}" if self.uses_npr else f"clipL14_{self.rules.version}"
 
     @classmethod
     def from_artifacts(cls, folder: str | Path, device: str | None = None) -> "Detector":
@@ -146,9 +157,10 @@ class Detector:
         """Decode an upload. Returns (RGB image as the person sees it, original file format)."""
         if not image_bytes:
             raise InvalidImageError("The file is empty.")
-        if image_bytes[4:12] in (b"ftypheic", b"ftypheix", b"ftyphevc", b"ftypmif1", b"ftypmsf1"):
-            raise InvalidImageError("HEIC photos (iPhone default) are not supported yet. "
-                                    "Export the photo as JPEG and upload it again.")
+        is_heic = image_bytes[4:12] in HEIC_BRANDS
+        if is_heic and not HEIC_SUPPORTED:
+            raise InvalidImageError("HEIC photos (iPhone default) need the pillow-heif package "
+                                    "(pip install pillow-heif). Or export the photo as JPEG and upload it again.")
         try:
             with Image.open(io.BytesIO(image_bytes)) as image:
                 file_format = image.format
@@ -156,8 +168,17 @@ class Detector:
                 # Phone photos store their rotation in EXIF. Apply it, so the crop boxes match what the
                 # person sees. Images without an EXIF rotation (all of GenImage) are unchanged.
                 image = ImageOps.exif_transpose(image)
+                if image.mode in ("I;16", "I;16B", "I;16L", "I", "F"):
+                    # 16-bit / float images: Pillow's convert("RGB") would clip them to white.
+                    a = np.asarray(image, dtype=np.float32)
+                    peak = 65535.0 if a.max() > 255 else 255.0
+                    image = Image.fromarray(np.clip(a / peak * 255, 0, 255).astype(np.uint8))
+                    
                 return image.convert("RGB"), file_format
-        except (UnidentifiedImageError, Image.DecompressionBombError, OSError, SyntaxError) as error:
+        except (UnidentifiedImageError, Image.DecompressionBombError, OSError, SyntaxError, ValueError) as error:
+            if is_heic:
+                raise InvalidImageError("Could not read this HEIC photo. "
+                                        "Export it as JPEG and upload it again.") from error
             raise InvalidImageError(f"Not a readable image ({error.__class__.__name__}).") from error
 
     @torch.inference_mode()
@@ -177,11 +198,14 @@ class Detector:
         p_clip = calibrate(features @ self.coef + self.intercept, self.clip_platt)
         times["clip_ms"] = (time.perf_counter() - start) * 1000
 
-        start = time.perf_counter()
-        x_npr = torch.stack([pipeline.npr_tensor(c) for c in crops]).to(self.device)
-        logits = self.npr(x_npr).float().cpu().numpy()
-        p_npr = calibrate(logits[:, 0] - logits[:, 1], self.npr_platt)   # model index 0 = FAKE
-        times["npr_ms"] = (time.perf_counter() - start) * 1000
+        if self.uses_npr:
+            start = time.perf_counter()
+            x_npr = torch.stack([pipeline.npr_tensor(c) for c in crops]).to(self.device)
+            logits = self.npr(x_npr).float().cpu().numpy()
+            p_npr = calibrate(logits[:, 0] - logits[:, 1], self.npr_platt)   # model index 0 = FAKE
+            times["npr_ms"] = (time.perf_counter() - start) * 1000
+        else:
+            p_npr = np.zeros_like(p_clip)          # weight 0, so it changes nothing
 
         w = self.rules.clip_weight
         p_mix = float(w * p_clip.mean() + (1 - w) * p_npr.mean())     # same number as notebook D6
@@ -200,7 +224,8 @@ class Detector:
             "message": MESSAGES[decision],
             "p_fake": round(p_fake, 4),
             "p_fake_raw": round(p_mix, 4),
-            "scores": {"clip": round(float(p_clip.mean()), 4), "npr": round(float(p_npr.mean()), 4)},
+            "scores": {"clip": round(float(p_clip.mean()), 4),
+                       "npr": round(float(p_npr.mean()), 4) if self.uses_npr else None},
             "crops": [{"box": box, "p_fake": round(float(p), 4)} for box, p in zip(boxes, p_crops)],
             "checks": {"min_side": min_side, "min_side_needed": self.rules.min_side,
                        "sharpness": round(sharp, 1), "blur_cut": self.rules.blur_cut,

@@ -740,7 +740,7 @@
   <main>
     <header class="hero">
       <h1 class="display">AI Image Detector</h1>
-      <p>Upload an image. Two models check it and give an honest answer: <b>real</b>, <b>fake</b>,
+      <p>Upload an image. The detector checks it and gives an honest answer: <b>real</b>, <b>fake</b>,
         or <b>can’t tell</b> when the evidence is too weak.</p>
     </header>
 
@@ -787,7 +787,7 @@
           <small>or click to choose · JPEG, PNG, WebP · max <span id="maxmb">15</span> MB</small>
         </label>
         <div class="preview" id="previewBox" hidden>
-          <canvas id="canvas" aria-label="Uploaded image with the 5 analysed parts marked"></canvas>
+          <canvas id="canvas" aria-label="Uploaded image with the analysed parts marked"></canvas>
           <div class="reveal" id="reveal"></div>
           <div class="think" id="think" hidden>
 
@@ -795,7 +795,7 @@
                 class="en">Analyzing!</span></div>
           </div>
         </div>
-        <p class="caption" id="caption" hidden>The 5 boxes are the parts the models looked at (never squeezed).
+        <p class="caption" id="caption" hidden>The boxes are the parts the models looked at (never squeezed).
           Each number is that part’s chance of being fake.</p>
       </div>
 
@@ -831,10 +831,11 @@
         <ol class="steps">
           <li><b>Remove shortcuts.</b> PNG files get the same JPEG history as photos, so the file type cannot give the
             answer away.</li>
-          <li><b>Look closely, never squeeze.</b> Five 128 px parts are cut from the image: the center and the 4
-            corners.</li>
-          <li><b>Two experts.</b> CLIP ViT-L/14 judges the content; an NPR ResNet looks for pixel traces left by AI
-            up-sampling. Their answers are mixed 60 / 40.</li>
+          <li><b>Look closely, never squeeze.</b> <span id="howCrops">Small 128 px parts are cut from the image.</span>
+          </li>
+          <li id="howModels"><b>Two experts.</b> CLIP ViT-L/14 judges the content; an NPR ResNet looks for pixel traces
+            left by AI
+            up-sampling. Their answers are mixed.</li>
           <li><b>Be honest.</b> Too small, too blurry, or too unsure? The app says so instead of guessing.</li>
         </ol>
       </div>
@@ -885,6 +886,15 @@
       ).join('') || '<tr><td colspan="4">No model card found.</td></tr>';
       $('limits').innerHTML = (card.limits || []).map(l => `<li>${l}</li>`).join('');
       if (info.rules) {
+        const r = info.rules;
+        $('howCrops').textContent = r.crops === 'tex9'
+          ? 'Nine 128 px parts are cut from the image: the center, the 6 most detailed parts (where AI traces hide) and the 2 flattest.'
+          : r.crops === 5 ? 'Five 128 px parts are cut from the image: the center and the 4 corners.'
+            : `${r.crops} parts of 128 px are cut from the image, spread evenly over it.`;
+        const w = Math.round(r.clip_weight * 100);
+        $('howModels').innerHTML = w >= 100
+          ? '<b>One expert, trained on damaged images.</b> CLIP ViT-L/14 judges each part. It was trained with screenshot- and video-like damage too, so shared images fool it less.'
+          : `<b>Two experts.</b> CLIP ViT-L/14 judges the content; an NPR ResNet looks for pixel traces left by AI up-sampling. Their answers are mixed ${w} / ${100 - w}.`;
         const b = info.rules.confidence_band;
         $('band').style.left = ((0.5 - b) * 100) + '%';
         $('band').style.width = (2 * b * 100) + '%';
@@ -941,7 +951,8 @@
         checkRow(c.sharpness >= c.blur_cut ? 'pass' : 'fail', 'Sharp enough', `${c.sharpness} (needs ${c.blur_cut})`) +
         checkRow(sure ? 'pass' : 'fail', 'Models confident', `${(Math.abs(data.p_fake - 0.5) * 200).toFixed(0)}% (needs ${(c.confidence_band * 200).toFixed(0)}%)`) +
         checkRow('info', 'CLIP ViT-L/14 says fake', (data.scores.clip * 100).toFixed(1) + '%') +
-        checkRow('info', 'NPR ResNet says fake', (data.scores.npr * 100).toFixed(1) + '%');
+        (data.scores.npr === null || data.scores.npr === undefined ? ''
+          : checkRow('info', 'NPR ResNet says fake', (data.scores.npr * 100).toFixed(1) + '%'));
       $('details').hidden = false;
       $('caption').hidden = false;
       draw(img, data.crops);

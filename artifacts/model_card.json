@@ -1,6 +1,6 @@
 {
-  "name": "AI image detector (CLIP ViT-L/14 + NPR ResNet-18)",
-  "rules_version": "v3.2",
+  "name": "AI image detector (CLIP ViT-L/14 linear probe, texture crops)",
+  "rules_version": "v4",
   "trained_on": [
     "Stable Diffusion 1.4",
     "BigGAN",
@@ -14,45 +14,46 @@
     "Stable Diffusion 1.5"
   ],
   "test_images_per_generator": 400,
-  "source": "results/improve_v3/D7_before_after.csv (notebook Section D, unseen generators, measured once)",
-  "rules_note": "Accuracy was measured with rules v3 (blur cut 52). v3.1 made the blur rule stricter (cut 120) and v3.2 added temperature scaling so the shown percentage is better calibrated. Both were chosen on validation data only. Temperature scaling does not change any decision; the stricter blur cut was not re-measured on the test set.",
+  "source": "results/section_F/F8_final_test_v4.csv (notebook Section F, cell F8: unseen generators, 1,600 images per condition, measured once)",
+  "rules_note": "v4: CLIP-L probe retrained with video-like damage (resize down, resize up, JPEG 50-85) on real and fake images, 9 texture crops, CLIP only (weight 1.0), new temperature and band. All settings were chosen on validation data only. Compared with v3.2 on the unseen test: screenshot +6.3, video-like +5.4, blur +4.7, clean -1.8, JPEG 75 -2.4.",
   "results_unseen": [
     {
       "condition": "Clean image",
-      "accuracy_all": 86.6,
-      "accuracy_answered": 95.2,
-      "answered_pct": 64.8
+      "accuracy_all": 84.8,
+      "accuracy_answered": 94.7,
+      "answered_pct": 57.4
     },
     {
       "condition": "JPEG quality 75",
-      "accuracy_all": 73.6,
-      "accuracy_answered": 79.6,
-      "answered_pct": 57.0
+      "accuracy_all": 71.2,
+      "accuracy_answered": 72.9,
+      "answered_pct": 55.6
     },
     {
       "condition": "Screenshot (simulated)",
-      "accuracy_all": 69.9,
-      "accuracy_answered": 75.3,
-      "answered_pct": 66.0
+      "accuracy_all": 76.2,
+      "accuracy_answered": 83.3,
+      "answered_pct": 60.7
+    },
+    {
+      "condition": "Video-like frame (simulated)",
+      "accuracy_all": 61.6,
+      "accuracy_answered": 63.1,
+      "answered_pct": 37.6
     },
     {
       "condition": "Blurred",
-      "accuracy_all": 50.0,
-      "accuracy_answered": 50.0,
-      "answered_pct": 38.6
-    },
-    {
-      "condition": "Tiny (32 px)",
-      "accuracy_all": 49.8,
-      "accuracy_answered": null,
-      "answered_pct": 0.0
+      "accuracy_all": 54.7,
+      "accuracy_answered": 51.0,
+      "answered_pct": 7.8
     }
   ],
   "limits": [
-    "Blur erases the traces the models use; blurry images tend to look fake to the model.",
+    "Blur erases the traces the model uses; blurry images are refused or tend to look fake.",
     "Images under 128 px are refused.",
-    "Screenshots were simulated (half size + JPEG 85), not captured on real devices.",
+    "Screenshots and video frames were simulated, not captured on real devices.",
     "400 test images per generator: each number can be off by about 5 points.",
+    "The model checks pixels, not whether the scene makes sense.",
     "Newer generators than those in GenImage may behave differently."
   ]
 }
