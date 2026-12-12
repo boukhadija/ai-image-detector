@@ -1,0 +1,7 @@
+,old,new
+blur,51.2,59.9
+crop128_jpeg96,92.5,94.8
+jpeg75,86.6,89.3
+screenshot_sim,84.7,89.7
+video_sim,64.5,74.6
+MEAN,75.9,81.7
