@@ -26,7 +26,7 @@ from torch.utils.data import Dataset, DataLoader
 from torchvision import models, transforms as T
 
 from app import pipeline
-from app.detector import Detector, InvalidImageError, Rules, decide, temperature_scale
+from app.detector import Detector, InvalidImageError, Rules, decide, parse_crops, temperature_scale
 
 ROOT = Path(__file__).resolve().parents[1]
 NOTEBOOK = ROOT / "notebooks" / "genimage_experiments_UNIFIED.ipynb"
@@ -130,6 +130,35 @@ class RuleTests(unittest.TestCase):
             p_new = float(temperature_scale(p_raw, RULES.temperature))
             self.assertEqual(decide(p_raw, 500, 512, old_rules), decide(p_new, 500, 512, RULES), msg=f"p={p_raw}")
         self.assertAlmostEqual(float(temperature_scale(0.5, RULES.temperature)), 0.5)
+    def test_grid_crops(self):
+        """9 and 17 crops: right count, all 128 px, inside the image, center first, 9 keeps the old 5."""
+        for size in [(640, 480), (500, 375), (128, 128), (1071, 800)]:
+            old = pipeline.crop_boxes(*size, 5)
+            for n in (9, 17):
+                boxes = pipeline.crop_boxes(*size, n)
+                self.assertEqual(len(boxes), n)
+                self.assertEqual(boxes[0], old[0])
+                for l, t, r, b in boxes:
+                    self.assertEqual((r - l, b - t), (pipeline.CROP, pipeline.CROP))
+                    self.assertTrue(0 <= l and r <= size[0] and 0 <= t and b <= size[1])
+            self.assertTrue(set(old) <= set(pipeline.crop_boxes(*size, 9)))
+        with self.assertRaises(ValueError):
+            pipeline.crop_boxes(640, 480, 7)
+
+    def test_texture_crops_pick_the_detailed_part(self):
+        """'tex9': 9 crops, center first, and the most detailed tiles come from the textured half."""
+        rng = np.random.default_rng(0)
+        pixels = np.full((480, 640, 3), 120, dtype=np.uint8)
+        pixels[:, 320:] = rng.integers(0, 256, (480, 320, 3), dtype=np.uint8)   # right half = texture
+        image = Image.fromarray(pixels)
+        boxes = pipeline.select_boxes(image, "tex9")
+        self.assertEqual(len(boxes), 9)
+        self.assertEqual(boxes[0], pipeline.crop_boxes(640, 480, 5)[0])
+        self.assertTrue(all(l >= 320 for l, t, r, b in boxes[1:7]))            # 6 richest tiles
+        self.assertTrue(all(r <= 320 for l, t, r, b in boxes[7:]))              # 2 flattest tiles
+        self.assertEqual(len(pipeline.crops(Image.new("RGB", (128, 128)), "tex9")), 9)
+        with self.assertRaises(ValueError):
+            parse_crops(7)  
 
 class DetectorTests(unittest.TestCase):
     @classmethod

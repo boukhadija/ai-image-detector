@@ -69,6 +69,7 @@ class Rules:
     min_side: int
     version: str
     temperature: float = 1.0
+    crops: int | str = 5          # 5, 9, 17 (fixed positions) or 'tex9' (chosen by texture); notebook F4
 
     @classmethod
     def from_json(cls, path: Path) -> "Rules":
@@ -76,8 +77,17 @@ class Rules:
         return cls(clip_weight=float(data["clip_weight"]), blur_cut=float(data["blur_cut"]),
                    confidence_band=float(data["confidence_band"]), min_side=int(data["min_side"]),
                    version=str(data.get("version", "unknown")),
-                   temperature=float(data.get("temperature", 1.0)))
+                   temperature=float(data.get("temperature", 1.0)),
+                   crops=parse_crops(data.get("crops", 5)))
     
+def parse_crops(value) -> int | str:
+    """rules.json "crops": 5, 9, 17 or "tex9". Anything else is a mistake in the file."""
+    if value == "tex9":
+        return "tex9"
+    if int(value) in (5, 9, 17):
+        return int(value)
+    raise ValueError(f'rules.json "crops" must be 5, 9, 17 or "tex9", not {value!r}')
+  
 def decide(p_fake: float, sharp: float, min_side: int, rules: Rules) -> str:
     """Same order as notebook cell D6: later rules win."""
     decision = "fake" if p_fake >= 0.5 else "real"
@@ -157,7 +167,7 @@ class Detector:
         original, file_format = self.read_image(image_bytes)
         full = pipeline.harmonize_format(original, file_format)
         min_side = min(full.size)
-        crops = pipeline.five_crops(full)
+        crops = pipeline.crops(full, self.rules.crops)
         sharp = pipeline.sharpness(crops[0])
         times["preprocess_ms"] = (time.perf_counter() - start) * 1000
 
@@ -183,7 +193,8 @@ class Detector:
         enlarged = pipeline.enlarge_if_small(full)
         sx, sy = full.width / enlarged.width, full.height / enlarged.height
         boxes = [[round(l * sx), round(t * sy), round(r * sx), round(b * sy)]
-                 for l, t, r, b in pipeline.crop_boxes(*enlarged.size)]
+                 for l, t, r, b in pipeline.select_boxes(enlarged, self.rules.crops)]
+        
         return {
             "decision": decision,
             "message": MESSAGES[decision],
