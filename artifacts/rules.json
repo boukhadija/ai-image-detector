@@ -1,10 +1,12 @@
 {
-  "version": "v3.1",
+  "version": "v3.2",
   "backbone": "clipL",
   "crops": 5,
   "clip_weight": 0.6,
   "blur_cut": 120.0,
-  "confidence_band": 0.10859435870173641,
+  "confidence_band": 0.26446254232744826,
   "min_side": 128,
-  "notes": "Same as results/improve_v3/D_final_rules.json except blur_cut. v3 used 52.2 (5th percentile of clean validation sharpness) and missed many blurry images. v3.1 uses 120, chosen on validation only: it flags 90% of blurred validation images and 10% of clean ones. All other values come from notebook cells D5-D6."
+  "notes": "v3.2 adds temperature scaling of the final mixed score: p = sigmoid(logit(mix)/T), T = 0.374931, fit by log-loss on the 399 clean validation images (selection fold). On validation it lowers ECE from 0.169 to 0.084 (5-fold cross-validated) on clean images, 0.133 to 0.032 on JPEG 75 and 0.127 to 0.062 on screenshots. Scaling keeps 0.5 fixed and keeps the order, so decisions are unchanged: confidence_band is the v3.1 band (confidence_band_raw = 0.1086 on the raw mix) mapped to the scaled score. blur_cut 120 as in v3.1 (flags 90% of blurred and 10% of clean validation images). Clip weight and band come from notebook cells D5-D6.",
+  "temperature": 0.374931,
+  "confidence_band_raw": 0.10859435870173641
 }
