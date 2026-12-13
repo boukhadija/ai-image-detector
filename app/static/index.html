@@ -316,6 +316,67 @@
       margin-top: 30px;
     }
 
+    .support {
+      margin-top: 30px;
+    }
+
+    .support-thread {
+      display: grid;
+      gap: 10px;
+      max-height: 280px;
+      overflow-y: auto;
+      margin: 14px 0;
+      padding: 12px;
+      border: 2px solid var(--ink);
+      background: var(--paper);
+    }
+
+    .support-message {
+      max-width: 90%;
+      padding: 10px 12px;
+      border: 2px solid var(--ink);
+      line-height: 1.5;
+      white-space: pre-wrap;
+    }
+
+    .support-message.assistant {
+      justify-self: start;
+      background: #e9e3f7;
+    }
+
+    .support-message.user {
+      justify-self: end;
+      background: #fff;
+    }
+
+    .support-form {
+      display: flex;
+      gap: 10px;
+    }
+
+    .support-form input {
+      flex: 1;
+      min-width: 0;
+      padding: 12px;
+      border: 3px solid var(--ink);
+      font: inherit;
+    }
+
+    .support-form button {
+      padding: 10px 18px;
+      border: 3px solid var(--ink);
+      background: var(--gold);
+      color: var(--ink);
+      font: inherit;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .support-form button:disabled {
+      cursor: wait;
+      opacity: 0.65;
+    }
+
     .strip {
       display: flex;
       gap: 14px;
@@ -820,6 +881,21 @@
       </div>
     </div>
 
+    <section class="panel support" id="supportPanel" hidden>
+      <h2 class="display">Ask the local support helper</h2>
+      <p class="caption">
+        Ask about this result, score, crop agreement, or image checks. It uses the detector's
+        reported facts; your image and question are not sent to an external AI service.
+        It cannot identify pixel-level causes or prove an image's origin.
+      </p>
+      <div class="support-thread" id="supportThread" aria-live="polite"></div>
+      <form class="support-form" id="supportForm">
+        <input id="supportQuestion" type="text" maxlength="500"
+          placeholder="Why did it get this score?" aria-label="Ask about this result" required>
+        <button id="supportSend" type="submit">Ask</button>
+      </form>
+    </section>
+
     <div class="panel history" id="historyPanel" hidden>
       <h2 class="display">Earlier images</h2>
       <div class="strip" id="strip"></div>
@@ -943,7 +1019,50 @@
       return `<li><span class="tag ${tag}">${tag === 'pass' ? 'OK' : tag === 'fail' ? 'NO' : 'INFO'}</span><span>${text}</span><span class="val">${value}</span></li>`;
     }
 
+    function addSupportMessage(role, text) {
+      const message = document.createElement('div');
+      message.className = 'support-message ' + role;
+      message.textContent = text;
+      $('supportThread').append(message);
+      $('supportThread').scrollTop = $('supportThread').scrollHeight;
+    }
+
+    function resetSupport() {
+      $('supportPanel').hidden = false;
+      $('supportThread').replaceChildren();
+      addSupportMessage(
+        'assistant',
+        'I can explain the score, verdict rules, model/crop agreement, and image-quality checks. I only use the detector result shown here.'
+      );
+    }
+
+    $('supportForm').addEventListener('submit', async event => {
+      event.preventDefault();
+      const input = $('supportQuestion');
+      const question = input.value.trim();
+      if (!question || !current) return;
+      addSupportMessage('user', question);
+      input.value = '';
+      $('supportSend').disabled = true;
+      try {
+        const response = await fetch('/api/support', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question, result: current.data })
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.detail || 'The helper could not answer.');
+        addSupportMessage('assistant', payload.answer);
+      } catch (error) {
+        addSupportMessage('assistant', error.message || 'Could not reach the local support helper.');
+      } finally {
+        $('supportSend').disabled = false;
+        input.focus();
+      }
+    });
+
     function show(data, img) {
+      resetSupport();
       const d = data.decision;
       setBurst(d === 'real' ? 'real' : d === 'fake' ? 'fake' : 'other', LABELS[d] || d);
       $('message').textContent = data.message;
@@ -978,6 +1097,8 @@
     }
 
     async function analyse(file) {
+      current = null;
+      $('supportPanel').hidden = true;
       const url = URL.createObjectURL(file);
       const img = new Image();
       const loaded = new Promise(res => { img.onload = res; img.onerror = res; });

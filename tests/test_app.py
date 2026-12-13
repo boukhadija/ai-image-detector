@@ -331,6 +331,28 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(info["rules"]["blur_cut"], RULES.blur_cut)
         self.assertEqual(len(info["model_card"]["results_unseen"]), 5)
 
+    def test_support_explains_current_prediction(self):
+        result = {
+            "decision": "fake",
+            "p_fake": 0.82,
+            "scores": {"clip": 0.8, "npr": 0.86},
+            "crops": [{"p_fake": 0.7}, {"p_fake": 0.9}],
+            "checks": {
+                "min_side": 480,
+                "min_side_needed": 128,
+                "sharpness": 150,
+                "blur_cut": 120,
+                "confidence_band": 0.08,
+            },
+        }
+        response = self.client.post(
+            "/api/support",
+            json={"question": "Why this score?", "result": result},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("82.0% fake", response.json()["answer"])
+        self.assertIn("2 of 2 analysed crops scored at least 50% fake", response.json()["answer"])
+
     def test_predict_rejects_non_images(self):
         response = self.client.post("/api/predict", files={"file": ("notes.txt", b"hello", "text/plain")})
         self.assertEqual(response.status_code, 400)

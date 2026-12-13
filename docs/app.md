@@ -34,6 +34,11 @@ uvicorn app.server:app --port 8000
 Open <http://127.0.0.1:8000>, then upload an image.
 On a laptop CPU, one image takes a few seconds (5 crops through CLIP ViT-L/14).
 
+After a result appears, the local support helper can explain the score, crop/model agreement,
+and the size, sharpness, and uncertainty rules. It is a rule-based helper—not a generative
+LLM—and uses only the prediction summary sent to this same local server. It does not send the
+image or question to an external AI provider and does not claim pixel-level explanations.
+
 API for other programs:
 
 ```bash

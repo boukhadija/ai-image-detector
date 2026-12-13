@@ -17,13 +17,16 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from app.detector import Detector, InvalidImageError
+from app.support import answer_support
 
 ARTIFACTS = Path(os.environ.get("AID_ARTIFACTS", "artifacts"))
 MAX_UPLOAD_BYTES = int(float(os.environ.get("AID_MAX_UPLOAD_MB", "15")) * 1024 * 1024)
@@ -44,6 +47,11 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="AI Image Detector", version="1.0", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+class SupportQuestion(BaseModel):
+    question: str
+    result: dict[str, Any]
 
 
 @app.exception_handler(Exception)
@@ -101,4 +109,13 @@ async def predict(request: Request, file: UploadFile = File(...)):
              request_id, file.filename, len(data), result["decision"], result["p_fake"], total_ms)
     return result
 
+
+@app.post("/api/support")
+def support(payload: SupportQuestion):
+    """Explain a completed result with local rules; no image or external AI service."""
+    try:
+        answer = answer_support(payload.question, payload.result)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return {"answer": answer}
 
