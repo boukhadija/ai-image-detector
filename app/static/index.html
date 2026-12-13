@@ -740,7 +740,7 @@
   <main>
     <header class="hero">
       <h1 class="display">AI Image Detector</h1>
-      <p>Upload an image. The detector checks it and gives an honest answer: <b>real</b>, <b>fake</b>,
+      <p>Upload an image. Two models check it and give an honest answer: <b>real</b>, <b>fake</b>,
         or <b>can’t tell</b> when the evidence is too weak.</p>
     </header>
 
@@ -787,7 +787,7 @@
           <small>or click to choose · JPEG, PNG, WebP · max <span id="maxmb">15</span> MB</small>
         </label>
         <div class="preview" id="previewBox" hidden>
-          <canvas id="canvas" aria-label="Uploaded image with the analysed parts marked"></canvas>
+          <canvas id="canvas" aria-label="Uploaded image with the 5 analysed parts marked"></canvas>
           <div class="reveal" id="reveal"></div>
           <div class="think" id="think" hidden>
 
@@ -795,7 +795,7 @@
                 class="en">Analyzing!</span></div>
           </div>
         </div>
-        <p class="caption" id="caption" hidden>The boxes are the parts the models looked at (never squeezed).
+        <p class="caption" id="caption" hidden>The 5 boxes are the parts the models looked at (never squeezed).
           Each number is that part’s chance of being fake.</p>
       </div>
 
@@ -831,10 +831,8 @@
         <ol class="steps">
           <li><b>Remove shortcuts.</b> PNG files get the same JPEG history as photos, so the file type cannot give the
             answer away.</li>
-          <li><b>Look closely, never squeeze.</b> <span id="howCrops">Small 128 px parts are cut from the image.</span>
-          </li>
-          <li id="howModels"><b>Two experts.</b> CLIP ViT-L/14 judges the content; an NPR ResNet looks for pixel traces
-            left by AI
+          <li><b>Look closely, never squeeze.</b> <span id="howCrops">Small 128 px parts are cut from the image.</span></li>
+          <li id="howModels"><b>Two experts.</b> CLIP ViT-L/14 judges the content; an NPR ResNet looks for pixel traces left by AI
             up-sampling. Their answers are mixed.</li>
           <li><b>Be honest.</b> Too small, too blurry, or too unsure? The app says so instead of guessing.</li>
         </ol>
@@ -887,13 +885,21 @@
       $('limits').innerHTML = (card.limits || []).map(l => `<li>${l}</li>`).join('');
       if (info.rules) {
         const r = info.rules;
-        $('howCrops').textContent = r.crops === 'tex9'
+        $('howCrops').textContent = r.crops === 'whole'
+          ? 'Big images are first shrunk to the size the model learned from. The model then looks at the whole picture at once (its central square), so it judges the scene and its meaning.'
+          : r.crops === 'spread9+whole'
+          ? 'Big images are first shrunk to the size the model learned from. The model looks at the whole picture AND at 9 detailed 128 px parts, one from each area of the picture, and averages them.'
+          : r.crops === 'spread9'
+          ? 'Big images are first shrunk to the size the model learned from (512 px on the short side). The picture is split into 9 areas, and in each area the most detailed 128 px part is checked.'
+          : r.crops === 'tex9'
           ? 'Nine 128 px parts are cut from the image: the center, the 6 most detailed parts (where AI traces hide) and the 2 flattest.'
           : r.crops === 5 ? 'Five 128 px parts are cut from the image: the center and the 4 corners.'
-            : `${r.crops} parts of 128 px are cut from the image, spread evenly over it.`;
+          : `${r.crops} parts of 128 px are cut from the image, spread evenly over it.`;
         const w = Math.round(r.clip_weight * 100);
         $('howModels').innerHTML = w >= 100
-          ? '<b>One expert, trained on damaged images.</b> CLIP ViT-L/14 judges each part. It was trained with screenshot- and video-like damage too, so shared images fool it less.'
+          ? (r.version === 'v5'
+            ? '<b>One expert, trained on old and new AI images.</b> CLIP ViT-L/14 judges each part. It learned from older generators (GenImage) and modern ones (ChatGPT, Gemini, Midjourney, Flux), with screenshot- and video-like damage.'
+            : '<b>One expert, trained on damaged images.</b> CLIP ViT-L/14 judges each part. It was trained with screenshot- and video-like damage too, so shared images fool it less.')
           : `<b>Two experts.</b> CLIP ViT-L/14 judges the content; an NPR ResNet looks for pixel traces left by AI up-sampling. Their answers are mixed ${w} / ${100 - w}.`;
         const b = info.rules.confidence_band;
         $('band').style.left = ((0.5 - b) * 100) + '%';
@@ -918,7 +924,7 @@
       ctx.drawImage(img, 0, 0);
       if (!crops) return;
       const lw = Math.max(3, Math.round(img.naturalWidth / 220));
-      crops.forEach(c => {
+      crops.filter(c => c.kind !== 'whole').forEach(c => {
         const [l, t, r, b] = c.box, w = r - l, h = b - t;
         const fake = c.p_fake >= 0.5;
         ctx.lineWidth = lw * 2; ctx.strokeStyle = '#14101f'; ctx.strokeRect(l, t, w, h);
@@ -951,6 +957,8 @@
         checkRow(c.sharpness >= c.blur_cut ? 'pass' : 'fail', 'Sharp enough', `${c.sharpness} (needs ${c.blur_cut})`) +
         checkRow(sure ? 'pass' : 'fail', 'Models confident', `${(Math.abs(data.p_fake - 0.5) * 200).toFixed(0)}% (needs ${(c.confidence_band * 200).toFixed(0)}%)`) +
         checkRow('info', 'CLIP ViT-L/14 says fake', (data.scores.clip * 100).toFixed(1) + '%') +
+        data.crops.filter(x => x.kind === 'whole').map(x =>
+          checkRow('info', 'Whole picture says fake', (x.p_fake * 100).toFixed(1) + '%')).join('') +
         (data.scores.npr === null || data.scores.npr === undefined ? ''
           : checkRow('info', 'NPR ResNet says fake', (data.scores.npr * 100).toFixed(1) + '%'));
       $('details').hidden = false;
