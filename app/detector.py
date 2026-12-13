@@ -15,6 +15,7 @@ import json
 import time
 from dataclasses import dataclass
 from pathlib import Path
+
 import numpy as np
 import torch
 import torch.nn.functional as F
@@ -53,6 +54,7 @@ class InvalidImageError(ValueError):
 def sigmoid(z):
     return 1.0 / (1.0 + np.exp(-np.clip(np.asarray(z, dtype=float), -40, 40)))
 
+
 def temperature_scale(p, temperature: float) -> np.ndarray:
     """sigmoid(logit(p) / T). T < 1 makes scores more extreme. p = 0.5 stays 0.5, and the order of
     scores never changes, so every real/fake/can't-tell decision is the same as before scaling."""
@@ -73,7 +75,9 @@ class Rules:
     min_side: int
     version: str
     temperature: float = 1.0
-    crops: int | str = 5          # 5, 9, 17 (fixed positions) or 'tex9' (chosen by texture); notebook F4
+    crops: int | str = 5          # 5, 9, 17, 'tex9' (notebook F4), 'spread9', 'whole', 'spread9+whole' (G)
+    short_side: int = 0           # v5: shrink big images to this short side first (0 = off)
+    sharpness_on: str = "center"  # v5: "whole" = blur check on the whole (rescaled) image
 
     @classmethod
     def from_json(cls, path: Path) -> "Rules":
@@ -82,15 +86,17 @@ class Rules:
                    confidence_band=float(data["confidence_band"]), min_side=int(data["min_side"]),
                    version=str(data.get("version", "unknown")),
                    temperature=float(data.get("temperature", 1.0)),
-                   crops=parse_crops(data.get("crops", 5)))
+                   crops=parse_crops(data.get("crops", 5)),
+                   short_side=int(data.get("short_side", 0)),
+                   sharpness_on=str(data.get("sharpness_on", "center")))
     
 def parse_crops(value) -> int | str:
-    """rules.json "crops": 5, 9, 17 or "tex9". Anything else is a mistake in the file."""
-    if value == "tex9":
-        return "tex9"
+    """rules.json "crops": 5, 9, 17, "tex9", "spread9", "whole" or "spread9+whole". Anything else is a mistake."""
+    if value in ("tex9", "spread9", "whole", "spread9+whole"):
+        return value
     if int(value) in (5, 9, 17):
         return int(value)
-    raise ValueError(f'rules.json "crops" must be 5, 9, 17 or "tex9", not {value!r}')
+    raise ValueError(f'rules.json "crops" must be 5, 9, 17, "tex9", "spread9", "whole" or "spread9+whole", not {value!r}')
   
 def decide(p_fake: float, sharp: float, min_side: int, rules: Rules) -> str:
     """Same order as notebook cell D6: later rules win."""
@@ -125,6 +131,7 @@ class Detector:
         self.npr = npr_net.to(self.device).eval()
         self.npr_platt = calibrators["resnet_npr"]
         self.rules = rules
+
     @property
     def uses_npr(self) -> bool:
         """v4 uses CLIP only (weight 1.0): then the NPR model is skipped."""
@@ -173,7 +180,6 @@ class Detector:
                     a = np.asarray(image, dtype=np.float32)
                     peak = 65535.0 if a.max() > 255 else 255.0
                     image = Image.fromarray(np.clip(a / peak * 255, 0, 255).astype(np.uint8))
-                    
                 return image.convert("RGB"), file_format
         except (UnidentifiedImageError, Image.DecompressionBombError, OSError, SyntaxError, ValueError) as error:
             if is_heic:
@@ -186,10 +192,9 @@ class Detector:
         times = {}
         start = time.perf_counter()
         original, file_format = self.read_image(image_bytes)
-        full = pipeline.harmonize_format(original, file_format)
-        min_side = min(full.size)
-        crops = pipeline.crops(full, self.rules.crops)
-        sharp = pipeline.sharpness(crops[0])
+        full, crops = pipeline.prepare(original, file_format, self.rules.short_side, self.rules.crops)
+        min_side = min(original.size)
+        sharp = pipeline.sharpness(full if self.rules.sharpness_on == "whole" else crops[0])
         times["preprocess_ms"] = (time.perf_counter() - start) * 1000
 
         start = time.perf_counter()
@@ -213,9 +218,10 @@ class Detector:
         p_crops = temperature_scale(w * p_clip + (1 - w) * p_npr, self.rules.temperature)
         decision = decide(p_fake, sharp, min_side, self.rules)
 
-        # Crop boxes in the coordinates of the uploaded image (small images were enlarged first).
+        # Crop boxes in the coordinates of the uploaded image (small images were enlarged first,
+        # big ones shrunk), so the page can draw them on the picture the person uploaded.
         enlarged = pipeline.enlarge_if_small(full)
-        sx, sy = full.width / enlarged.width, full.height / enlarged.height
+        sx, sy = original.width / enlarged.width, original.height / enlarged.height
         boxes = [[round(l * sx), round(t * sy), round(r * sx), round(b * sy)]
                  for l, t, r, b in pipeline.select_boxes(enlarged, self.rules.crops)]
         
@@ -226,7 +232,9 @@ class Detector:
             "p_fake_raw": round(p_mix, 4),
             "scores": {"clip": round(float(p_clip.mean()), 4),
                        "npr": round(float(p_npr.mean()), 4) if self.uses_npr else None},
-            "crops": [{"box": box, "p_fake": round(float(p), 4)} for box, p in zip(boxes, p_crops)],
+            "crops": [{"box": box, "p_fake": round(float(p), 4),
+                       "kind": "whole" if pipeline.has_whole_view(self.rules.crops) and i == len(boxes) - 1 else "part"}
+                      for i, (box, p) in enumerate(zip(boxes, p_crops))],
             "checks": {"min_side": min_side, "min_side_needed": self.rules.min_side,
                        "sharpness": round(sharp, 1), "blur_cut": self.rules.blur_cut,
                        "confidence_band": round(self.rules.confidence_band, 4)},

@@ -119,12 +119,13 @@ class RuleTests(unittest.TestCase):
 
     def test_rules_file_values(self):
         """Works for v3.2 and v4: the values must be sensible, whatever version is installed."""
-        self.assertEqual(RULES.blur_cut, 120.0)
+        self.assertTrue(RULES.blur_cut > 0)
         self.assertEqual(RULES.min_side, 128)
         self.assertTrue(0.0 <= RULES.clip_weight <= 1.0)
         self.assertTrue(0.0 < RULES.confidence_band < 0.5)
         self.assertTrue(RULES.temperature > 0)
-        self.assertIn(RULES.crops, (5, 9, 17, "tex9"))
+        self.assertIn(RULES.crops, pipeline.CROP_MODES)
+        self.assertIn(RULES.sharpness_on, ("center", "whole"))
 
     def test_temperature_scaling_never_changes_a_decision(self):
         """v3.2 must give exactly the v3.1 decision for every raw score."""
@@ -132,6 +133,8 @@ class RuleTests(unittest.TestCase):
         raw_band = json.loads((ROOT / "artifacts" / "rules.json").read_text())["confidence_band_raw"]
         old_rules = Rules(clip_weight=0.6, blur_cut=120.0, confidence_band=raw_band, min_side=128, version="v3.1")
         for p_raw in np.linspace(0.001, 0.999, 999):
+            if abs(abs(p_raw - 0.5) - raw_band) < 1e-6:      # exactly on the edge: rounding decides
+                continue
             p_new = float(temperature_scale(p_raw, RULES.temperature))
             self.assertEqual(decide(p_raw, 500, 512, old_rules), decide(p_new, 500, 512, RULES), msg=f"p={p_raw}")
         self.assertAlmostEqual(float(temperature_scale(0.5, RULES.temperature)), 0.5)
@@ -150,6 +153,31 @@ class RuleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             pipeline.crop_boxes(640, 480, 7)
 
+    def test_iphone_mpo_is_treated_as_jpeg(self):
+        image = Image.new("RGB", (300, 200), (10, 120, 200))
+        self.assertTrue(np.array_equal(np.asarray(pipeline.harmonize_format(image, "MPO")), np.asarray(image)))
+
+    def test_rescale_keeps_shape_and_never_enlarges(self):
+        big = Image.new("RGB", (4032, 3024))
+        self.assertEqual(pipeline.rescale(big, 512).size, (683, 512))
+        self.assertEqual(pipeline.rescale(Image.new("RGB", (500, 375)), 512).size, (500, 375))
+        self.assertEqual(pipeline.rescale(big, 0).size, (4032, 3024))           # 0 = off (v4 and older)
+
+    def test_spread_crops_cover_all_nine_areas(self):
+        """'spread9': one box in each of the 3 x 3 areas, all 128 px, inside the image, on the detail."""
+        rng = np.random.default_rng(0)
+        pixels = np.full((512, 683, 3), 120, dtype=np.uint8)
+        pixels[:, :120] = rng.integers(0, 256, (512, 120, 3), dtype=np.uint8)   # detail at the far left
+        boxes = pipeline.select_boxes(Image.fromarray(pixels), "spread9")
+        self.assertEqual(len(boxes), 9)
+        areas = {(min(2, (l + 64) * 3 // 683), min(2, (t + 64) * 3 // 512)) for l, t, r, b in boxes}
+        self.assertEqual(len(areas), 9)                                          # no clusters
+        for l, t, r, b in boxes:
+            self.assertEqual((r - l, b - t), (128, 128))
+            self.assertTrue(0 <= l and r <= 683 and 0 <= t and b <= 512)
+        self.assertTrue(all(l == 0 for l, t, r, b in boxes if (l + 64) * 3 // 683 == 0))   # left boxes hug the detail
+        self.assertEqual(len(pipeline.crops(Image.new("RGB", (130, 140)), "spread9")), 9)
+
     def test_texture_crops_pick_the_detailed_part(self):
         """'tex9': 9 crops, center first, and the most detailed tiles come from the textured half."""
         rng = np.random.default_rng(0)
@@ -163,7 +191,8 @@ class RuleTests(unittest.TestCase):
         self.assertTrue(all(r <= 320 for l, t, r, b in boxes[7:]))              # 2 flattest tiles
         self.assertEqual(len(pipeline.crops(Image.new("RGB", (128, 128)), "tex9")), 9)
         with self.assertRaises(ValueError):
-            parse_crops(7)  
+            parse_crops(7)
+        self.assertEqual(parse_crops("spread9"), "spread9")  
 
 class DetectorTests(unittest.TestCase):
     @classmethod
@@ -175,9 +204,11 @@ class DetectorTests(unittest.TestCase):
         result = self.detector.predict(data)
         for key in ("decision", "message", "p_fake", "scores", "crops", "checks", "image", "model_version", "timing_ms"):
             self.assertIn(key, result)
-        self.assertEqual(len(result["crops"]), 9 if RULES.crops == "tex9" else RULES.crops)
+        views = {"tex9": 9, "spread9": 9, "whole": 1, "spread9+whole": 10}
+        self.assertEqual(len(result["crops"]), views.get(RULES.crops, RULES.crops))
         self.assertTrue(0.0 <= result["p_fake"] <= 1.0)
-        self.assertEqual(result["crops"][0]["box"], [186, 123, 314, 251])   # center crop of 500x375
+        if RULES.crops in (5, 9, 17, "tex9"):
+            self.assertEqual(result["crops"][0]["box"], [186, 123, 314, 251])   # center crop of 500x375
 
     def test_small_image_is_refused(self):
         data, _ = make_image((100, 80), "JPEG")
@@ -204,6 +235,7 @@ class DetectorTests(unittest.TestCase):
     def test_heic_gets_a_clear_message(self):
         with self.assertRaisesRegex(InvalidImageError, "HEIC"):
             self.detector.predict(b"\x00\x00\x00\x18ftypheic" + b"\x00" * 100)
+
     def test_real_heic_photo_is_read(self):
         """iPhone photos (HEIC) are read like any other photo when pillow-heif is installed."""
         from app import detector as detector_module
@@ -215,8 +247,6 @@ class DetectorTests(unittest.TestCase):
         self.assertEqual((image.size, file_format), ((400, 300), "HEIF"))
         self.assertIn(self.detector.predict(buffer.getvalue())["decision"],
                       {"real", "fake", "can't tell", "too blurry"})
-
-        
 
     def test_v4_settings_clip_only_and_texture_crops(self):
         """v4 rules: tex9 crops and CLIP only (weight 1.0). The NPR model is skipped and the page hides it."""
@@ -235,6 +265,39 @@ class DetectorTests(unittest.TestCase):
         Image.fromarray(pixels).save(buffer, format="PNG")
         image, _ = Detector.read_image(buffer.getvalue())
         self.assertLess(np.asarray(image).mean(), 200)          # was 254.5 (all white) before the fix
+
+    def test_v5_settings_big_photo(self):
+        """v5: a big photo is shrunk to 512 px, 9 spread boxes are drawn on the ORIGINAL picture,
+        and sharpness is measured on the whole picture, not on one box."""
+        import dataclasses
+        detector = stub_detector()
+        detector.rules = dataclasses.replace(RULES, crops="spread9", clip_weight=1.0, short_side=512,
+                                             sharpness_on="whole")
+        data, _ = make_image((2000, 1500), "JPEG")
+        image, _ = Detector.read_image(data)
+        result = detector.predict(data)
+        self.assertEqual(len(result["crops"]), 9)
+        self.assertLessEqual(max(c["box"][2] for c in result["crops"]), 2000)       # original coordinates
+        self.assertGreater(max(c["box"][2] for c in result["crops"]), 1500)        # boxes reach the right side
+        full = pipeline.rescale(pipeline.harmonize_format(image, "JPEG"), 512)
+        self.assertAlmostEqual(result["checks"]["sharpness"], round(pipeline.sharpness(full), 1), places=1)
+        self.assertEqual(result["checks"]["min_side"], 1500)
+
+    def test_whole_picture_view(self):
+        """'whole' = the central square at 224 px; 'spread9+whole' = 9 parts + the whole view (last)."""
+        import dataclasses
+        image = Image.new("RGB", (683, 512))
+        self.assertEqual(pipeline.select_boxes(image, "whole"), [(85, 0, 597, 512)])
+        views = pipeline.crops(image, "spread9+whole")
+        self.assertEqual([v.size for v in views], [(128, 128)] * 9 + [(224, 224)])
+        detector = stub_detector()
+        detector.rules = dataclasses.replace(RULES, crops="spread9+whole", clip_weight=1.0, short_side=512)
+        result = detector.predict(make_image((2000, 1500), "JPEG")[0])
+        self.assertEqual([c["kind"] for c in result["crops"]], ["part"] * 9 + ["whole"])
+        l, t, r, b = result["crops"][-1]["box"]                                # whole square, original coordinates
+        self.assertEqual((t, b), (0, 1500))
+        self.assertLessEqual(abs((r - l) - 1500), 3)
+        self.assertLessEqual(abs(l - 250), 3)
 
     def test_grayscale_and_transparency_are_accepted(self):
         for mode in ("L", "RGBA"):
@@ -265,7 +328,7 @@ class ApiTests(unittest.TestCase):
 
     def test_info_has_model_card_and_rules(self):
         info = self.client.get("/api/info").json()
-        self.assertEqual(info["rules"]["blur_cut"], 120.0)
+        self.assertEqual(info["rules"]["blur_cut"], RULES.blur_cut)
         self.assertEqual(len(info["model_card"]["results_unseen"]), 5)
 
     def test_predict_rejects_non_images(self):

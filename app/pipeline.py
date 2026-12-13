@@ -47,7 +47,8 @@ def harmonize_format(image: Image.Image, file_format: str | None) -> Image.Image
     PNG files; the app treats any other format (WebP, BMP, TIFF...) like PNG.
     """
     image = image.convert("RGB")
-    return image if file_format == "JPEG" else jpeg_roundtrip(image, 96)
+    # MPO = the JPEG that iPhones save (a JPEG with an extra depth/preview picture inside): it IS a JPEG.
+    return image if file_format in ("JPEG", "MPO") else jpeg_roundtrip(image, 96)
 
 GRID_SIDE = {9: 3, 17: 4}   # 9 = 3x3 grid, 17 = 4x4 grid + the center (notebook cell F2)
 
@@ -96,8 +97,73 @@ def texture_boxes(image: Image.Image, k: int = 9, n_poor: int = 2) -> list[tuple
     return [(x, y, x + CROP, y + CROP) for x, y in [center] + chosen]
 
 
+SHORT_SIDE = 512    # v5: big images are shrunk to this short side first (the scale of the training images)
+
+
+def rescale(image: Image.Image, short_side: int | None = SHORT_SIDE) -> Image.Image:
+    """Shrink (never enlarge) so the SHORT side is short_side px. The shape is kept: no squeezing.
+
+    The model learned from images about 512 px wide. A 4032 px phone photo seen at full size
+    puts each 128 px box on a tiny, smooth spot, which looks "fake" and "blurry" to the model.
+    0 or None = off (rules v4 and older).
+    """
+    width, height = image.size
+    short = min(width, height)
+    if not short_side or short <= short_side:
+        return image
+    scale = short_side / short
+    return image.resize((max(1, round(width * scale)), max(1, round(height * scale))),
+                        Image.Resampling.LANCZOS)
+
+
+def _tile_positions(start: int, end: int, size: int, step: int = 32) -> list[int]:
+    """Left (or top) edges of 128 px tiles whose CENTER lies in [start, end), every 32 px,
+    always kept inside the image."""
+    centers = list(range(start + step // 2, end, step)) or [(start + end) // 2]
+    return sorted({min(max(c - CROP // 2, 0), size - CROP) for c in centers})
+
+
+def spread_boxes(image: Image.Image) -> list[tuple[int, int, int, int]]:
+    """'spread9': split the image into a 3 x 3 grid of areas and take the MOST DETAILED 128 px
+    tile inside EACH area. The 9 boxes cover the whole picture (no clusters, no blank corners)
+    and still land on detail, where generators leave traces. Box 0 comes from the middle area."""
+    width, height = image.size
+    gray = image.convert("L")
+    x_edges = np.linspace(0, width, 4).round().astype(int)
+    y_edges = np.linspace(0, height, 4).round().astype(int)
+    areas = [(1, 1)] + [(r, c) for r in range(3) for c in range(3) if (r, c) != (1, 1)]
+    boxes = []
+    for r, c in areas:
+        xs = _tile_positions(x_edges[c], x_edges[c + 1], width)
+        ys = _tile_positions(y_edges[r], y_edges[r + 1], height)
+        best = max(((sharpness(gray.crop((x, y, x + CROP, y + CROP))), (x, y)) for y in ys for x in xs),
+                   key=lambda t: t[0])[1]
+        boxes.append((best[0], best[1], best[0] + CROP, best[1] + CROP))
+    return boxes
+
+
+CROP_MODES = (5, 9, 17, "tex9", "spread9", "whole", "spread9+whole")
+
+
+def whole_box(image: Image.Image) -> tuple[int, int, int, int]:
+    """'whole': the central square of the picture (side = short side), shown to CLIP at 224 px.
+    This is how CLIP normally sees an image (resize + center crop, as in UnivFD, Ojha et al. 2023):
+    it sees the whole scene and its meaning, but loses the tiny pixel traces."""
+    width, height = image.size
+    side = min(width, height)
+    left, top = (width - side) // 2, (height - side) // 2
+    return (left, top, left + side, top + side)
+
+
 def select_boxes(image: Image.Image, n_crops=N_CROPS) -> list[tuple[int, int, int, int]]:
-    """Boxes for an image that is already enlarged if small. n_crops: 5, 9, 17 or 'tex9'."""
+    """Boxes for an image that is already enlarged if small. n_crops: 5, 9, 17, 'tex9', 'spread9',
+    'whole' or 'spread9+whole'. A 'whole' box is always the LAST box."""
+    if n_crops == "whole":
+        return [whole_box(image)]
+    if n_crops == "spread9+whole":
+        return spread_boxes(image) + [whole_box(image)]
+    if n_crops == "spread9":
+        return spread_boxes(image)
     if n_crops == "tex9":
         return texture_boxes(image, 9)
     return crop_boxes(*image.size, n_crops)
@@ -114,10 +180,28 @@ def enlarge_if_small(image: Image.Image) -> Image.Image:
     return image.resize(new_size, Image.Resampling.BICUBIC)
 
 
+def has_whole_view(n_crops) -> bool:
+    return str(n_crops).endswith("whole")
+
+
 def crops(image: Image.Image, n_crops=N_CROPS) -> list[Image.Image]:
-    """The 128 px crops the models look at, each with a JPEG-96 roundtrip. No resizing."""
+    """What the model looks at: 128 px crops, each with a JPEG-96 roundtrip and no resizing,
+    and for 'whole' modes, the whole-picture view (last) shrunk to 224 px."""
     image = enlarge_if_small(image.convert("RGB"))
-    return [jpeg_roundtrip(image.crop(box), 96) for box in select_boxes(image, n_crops)]
+    boxes = select_boxes(image, n_crops)
+    n_parts = len(boxes) - int(has_whole_view(n_crops))
+    views = [jpeg_roundtrip(image.crop(box), 96) for box in boxes[:n_parts]]
+    if has_whole_view(n_crops):
+        views.append(image.crop(boxes[-1]).resize((224, 224), Image.Resampling.BICUBIC))
+    return views
+
+
+def prepare(image: Image.Image, file_format: str | None, short_side: int | None, n_crops):
+    """v5: the WHOLE path from a decoded upload to what the model sees. The app AND the notebook
+    (Section G) call this same function, so they can never differ.
+    Returns (full image after format fix and rescale, list of 128 px crops)."""
+    full = rescale(harmonize_format(image, file_format), short_side)
+    return full, crops(full, n_crops)
 
 
 def five_crops(image: Image.Image) -> list[Image.Image]:
