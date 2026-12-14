@@ -1,0 +1,10 @@
+test,condition,v3.2_BA,v4_BA,v5_BA,v5_answered_%,v5_BA_answered,v5_too_blurry_%,v4_too_blurry_%,v4_real_called_real_%,v5_real_called_real_%,v4_fake_called_fake_%,v5_fake_called_fake_%
+A GenImage unseen,clean,86.6,84.8,82.2,74.8,84.9,7.9,,,,,
+A GenImage unseen,jpeg75,73.6,71.2,83.3,73.4,86.6,9.6,,,,,
+A GenImage unseen,screenshot_sim,69.9,76.2,85.5,74.4,88.8,8.1,,,,,
+A GenImage unseen,video_sim,56.2,61.6,79.4,42.6,83.4,44.5,,,,,
+A GenImage unseen,blur,50.0,54.7,78.7,2.3,60.4,96.2,,,,,
+B OpenFake held-out generators,clean,,83.0,81.8,75.6,88.1,5.1,17.0,79.6,82.2,86.3,81.4
+B OpenFake held-out generators,screenshot_sim,,,81.7,78.1,87.8,3.8,,,81.2,,82.1
+B OpenFake held-out generators,video_sim,,,79.5,55.8,86.6,29.5,,,80.3,,78.8
+C Reddit (as posted),clean,,69.1,85.8,62.5,96.0,27.5,51.7,48.7,79.5,89.6,92.0

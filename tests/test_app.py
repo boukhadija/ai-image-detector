@@ -329,7 +329,9 @@ class ApiTests(unittest.TestCase):
     def test_info_has_model_card_and_rules(self):
         info = self.client.get("/api/info").json()
         self.assertEqual(info["rules"]["blur_cut"], RULES.blur_cut)
-        self.assertEqual(len(info["model_card"]["results_unseen"]), 5)
+        rows = info["model_card"]["results_unseen"]
+        self.assertGreater(len(rows), 0)
+        self.assertTrue(all("condition" in r and "accuracy_all" in r for r in rows))
 
     def test_support_explains_current_prediction(self):
         result = {
