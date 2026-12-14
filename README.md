@@ -1,104 +1,113 @@
-# ai-image-detector
+# AI Image Detector
 
-Baseline project for classifying CIFAKE images as real or AI-generated.
+An image-forensics research project for estimating whether an image is real or AI-generated. The repository contains a web-based detector, image-classification training and evaluation workflows, FFT/DCT feature experiments, robustness tests, and calibration tools.
 
-## Dataset preparation
+> **Important:** This is a research prototype. A detector score is an estimate, not proof of an image's origin. Performance can vary with image source, compression, generators, and other conditions.
 
-Install the project dependencies in a virtual environment:
+## Project overview
+
+The primary website is a local **FastAPI** app. It analyzes an uploaded image, displays its verdict and model checks, and provides a local rule-based support helper to explain the reported score and checks. The helper is not a generative AI model and does not send images or questions to an external AI service.
+
+The current web detector uses the **v5 CLIP ViT-L/14 linear-probe model**. It resizes large images while preserving their aspect ratio, evaluates a whole-scene view, and applies minimum-size, sharpness, and uncertainty rules. Its settings and evaluation summary are in [`artifacts/rules.json`](artifacts/rules.json) and [`artifacts/model_card.json`](artifacts/model_card.json). Model weights and probe artifacts are not included in Git and must be obtained separately; see the [web app setup guide](docs/app.md).
+
+Separate CIFAKE experiments in this repository train a baseline CNN, ResNet-18, and an FFT/DCT logistic-regression classifier. Their workflows support comparison and robustness evaluation; they are distinct from the v5 model used by the primary website.
+
+## Navigate the repository
+
+| Path | Purpose |
+|---|---|
+| [`app/`](app/) | FastAPI detector, image preprocessing, website assets, and local support helper |
+| [`models/detector.py`](models/detector.py) | Baseline CNN and ResNet-18 architectures for the CIFAKE experiments |
+| [`src/dataset.py`](src/dataset.py) | Prepare train, validation, and test splits |
+| [`src/frequency_features.py`](src/frequency_features.py) | FFT radial-spectrum and low-frequency DCT feature extraction |
+| [`src/calibration.py`](src/calibration.py) | Expected calibration error, temperature scaling, and reliability diagrams |
+| [`src/robustness.py`](src/robustness.py) | JPEG, resize, blur, and synthetic screenshot transformations |
+| [`train.py`](train.py), [`evaluate.py`](evaluate.py), [`predict.py`](predict.py) | CNN training, evaluation, and single-image prediction |
+| [`train_frequency.py`](train_frequency.py), [`evaluate_frequency.py`](evaluate_frequency.py) | FFT/DCT classifier training and evaluation |
+| [`evaluate_robustness.py`](evaluate_robustness.py) | Labeled test-set corruption benchmark; writes results to CSV |
+| [`visualize_frequency.py`](visualize_frequency.py) | Create an image, FFT, and DCT visualization |
+| [`tests/`](tests/) | Unit and regression tests |
+| [`docs/app.md`](docs/app.md), [`docs/design.md`](docs/design.md) | Detailed app setup and design notes |
+| [`notebooks/`](notebooks/) | Experiment notebooks and model-development workflows |
+
+## Run the web app
+
+Use Python 3.12 or another Python version supported by the pinned packages. From the repository root:
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
+python3.12 -m venv .venv-app
+source .venv-app/bin/activate          # Windows: .venv-app\Scripts\activate
+python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-Download and extract CIFAKE outside the project. The source directory should contain the official training and test splits, each with `REAL` and `FAKE` folders:
+Get the v5 `clipL_probe.json` and `calibrators.json` files from the project team's `AI_Image_Detector/app_artifacts_v5/` folder and put them in `artifacts/`. The large CLIP backbone weights download the first time the app starts. Then run:
 
-```text
-CIFAKE/
-	train/REAL/
-	train/FAKE/
-	test/REAL/
-	test/FAKE/
+```bash
+python -m uvicorn app.server:app --port 8000
 ```
 
-Prepare project splits with a fixed seed. The script stratifies validation images from the official training data and leaves the official test data untouched. It hard-links images when possible and copies them otherwise.
+Open <http://127.0.0.1:8000>. The app requires the model artifacts and is not launched by `streamlit run app.py`; see the [complete setup guide](docs/app.md) for requirements, troubleshooting, and testing.
+
+## Reproduce the CIFAKE experiments
+
+### Prepare data
+
+Download and extract CIFAKE so its source directory contains `train/REAL`, `train/FAKE`, `test/REAL`, and `test/FAKE`. Prepare project splits with:
 
 ```bash
 python src/dataset.py --source-dir /path/to/CIFAKE --output-dir data --val-fraction 0.1 --seed 42
 ```
 
-The resulting folders are `data/{train,val,test}/{fake,real}`. Labels are `fake=0` and `real=1`. Running the command again with the same options is safe; to change the seed or validation fraction, first move or remove the previously generated project splits.
+This creates `data/{train,val,test}/{fake,real}`. The official test split remains held out; use validation data for model selection and calibration.
 
-## Train and evaluate
+### Train and evaluate classifiers
 
-Train the tuned baseline. The options below control learning rate, weight decay, dropout, and early stopping; the best validation checkpoint is saved under the ignored `checkpoints/` directory:
-
-```bash
-python train.py --model baseline --epochs 15 --batch-size 128 --learning-rate 1e-3 --weight-decay 1e-4 --dropout 0.3 --patience 3 --checkpoint checkpoints/tuned_baseline.pt
-```
-
-Try ImageNet-pretrained ResNet-18 with two stages. Start with its backbone frozen:
+Example commands for the CIFAKE CNN models:
 
 ```bash
-python train.py --model resnet18 --freeze-backbone --epochs 8 --batch-size 64 --learning-rate 1e-3 --weight-decay 1e-4 --patience 3 --checkpoint checkpoints/resnet18_frozen.pt
-```
-
-If frozen-backbone validation improves, run a lower learning-rate fine-tuning experiment:
-
-```bash
-python train.py --model resnet18 --epochs 12 --batch-size 64 --learning-rate 1e-5 --weight-decay 1e-4 --patience 3 --checkpoint checkpoints/resnet18_finetuned.pt
-```
-
-Evaluate each checkpoint once on the held-out test split and run single-image inference:
-
-```bash
-python evaluate.py --checkpoint checkpoints/tuned_baseline.pt --device auto
+python train.py --model baseline --checkpoint checkpoints/tuned_baseline.pt
+python train.py --model resnet18 --checkpoint checkpoints/resnet18_finetuned.pt
 python evaluate.py --checkpoint checkpoints/resnet18_finetuned.pt --device auto
 python predict.py path/to/image.jpg --checkpoint checkpoints/resnet18_finetuned.pt --device auto
 ```
 
-Train and evaluate a classical classifier using both FFT radial-spectrum and low-frequency DCT features:
+Train and evaluate the FFT/DCT feature classifier:
 
 ```bash
 python train_frequency.py
 python evaluate_frequency.py --checkpoint checkpoints/frequency_features.joblib
+python visualize_frequency.py data/test/fake/your_image.jpg --show
 ```
 
-The frequency pipeline resizes RGB images to 32×32, summarizes each channel's FFT magnitudes into radial bands, and appends the low-frequency 8×8 DCT coefficients. A standardized logistic-regression model is fit on the training split, with validation accuracy reported and the model plus feature settings saved to the checkpoint. Tune the feature resolution and classifier with `--image-size`, `--fft-bins`, `--dct-size`, and `--regularization`. The test split is only used by `evaluate_frequency.py`.
+The frequency classifier combines per-channel radial FFT magnitudes with low-frequency DCT coefficients. Training and evaluation options—including image size, FFT bins, and DCT size—are available through each script's `--help`.
 
-The same corruption benchmark supports the CIFAKE ResNet-18 checkpoint:
+### Robustness and calibration
+
+Evaluate the ResNet-18 checkpoint under JPEG compression, resizing, blur, and synthetic screenshot-style transformations:
 
 ```bash
 python evaluate_robustness.py --model resnet18 --checkpoint checkpoints/resnet18_finetuned.pt --output reports/resnet18_robustness.csv --device auto
 ```
 
-It evaluates the held-out CIFAKE test images under the same JPEG, resize, blur, and synthetic screenshot conditions and writes clean accuracy and drops in percentage points to CSV. The existing frequency-model command remains available with `--model frequency`.
-
-`evaluate.py` also fits a single temperature using validation logits only, then reports uncalibrated and temperature-scaled test ECE and saves a test reliability diagram:
-
-```bash
-python evaluate.py --checkpoint checkpoints/resnet18_finetuned.pt --device auto
-```
-
-The diagram defaults to `reports/<checkpoint-name>_reliability.png`; override its location with `--reliability-diagram`. ECE uses 15 equal-width confidence bins. Calibration is measured on the held-out test split, while temperature selection uses validation data to avoid fitting calibration on test labels.
-
-To create and open a visualization for a dataset image, run:
-
-```bash
-python visualize_frequency.py data/test/fake/your_image.jpg --show
-```
-
-Replace the example path with an actual image file. The command saves `frequency_visualization.png` in the current directory; the PNG shows the resized input, log-magnitude FFT, radial FFT feature profile, and low-frequency DCT coefficients. Omit `--show` to save the PNG without opening it.
-
-## Frequency-model robustness
-
-After training the frequency classifier, evaluate clean test accuracy against paired JPEG compression, downscale/upscale, Gaussian blur, and synthetic screenshot-style transformations:
+For the frequency model, pass its checkpoint instead:
 
 ```bash
 python evaluate_robustness.py --checkpoint checkpoints/frequency_features.joblib --data-dir data --output reports/frequency_robustness.csv
 ```
 
-The script uses the same held-out test images and labels for every condition. It prints clean accuracy and accuracy drop in percentage points, and writes all results to CSV. Default levels are JPEG quality 95/80/60/40, resize scale 0.75/0.5/0.25, blur radius 0.5/1/2 input pixels, and screenshot display scale 0.9/0.75/0.6. Screenshot levels simulate an image framed on a neutral 16:9 display and resized to model input; they are not real screenshot captures. Results depend on the trained checkpoint and test split, so run this command to obtain actual measurements.
+`evaluate.py` fits temperature scaling on validation logits and reports test-set expected calibration error (ECE) with a reliability diagram. The robustness benchmark uses labeled test images and reports accuracy changes; single-image transformation checks in the website are not accuracy measurements.
 
-The baseline uses 32×32 images; ResNet-18 uses 224×224 images with ImageNet normalization. `--device auto` selects CUDA, Apple MPS, or CPU when available. For a valid comparison, keep split seed, epochs, data augmentation, and test data unchanged and report validation/test accuracy, F1, and ROC-AUC for each model.
+## Tests
+
+Run the test suite from the repository root:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+The tests cover data and model utilities, calibration, robustness transformations, web API behavior, and app preprocessing. Tests use lightweight stand-in models where practical; running the real web detector additionally requires its separately distributed artifacts.
+
+## Data, artifacts, and reports
+
+Dataset files, trained checkpoints, and large model artifacts are excluded from Git. Keep them in their expected local folders (`data/`, `checkpoints/`, and `artifacts/`) and follow the project's shared storage instructions. Evaluation outputs such as reliability diagrams and robustness CSVs are generated by the commands above.
