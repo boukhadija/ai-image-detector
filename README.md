@@ -12,6 +12,33 @@ The current web detector uses the **v5 CLIP ViT-L/14 linear-probe model**. It re
 
 Separate CIFAKE experiments in this repository train a baseline CNN, ResNet-18, and an FFT/DCT logistic-regression classifier. Their workflows support comparison and robustness evaluation; they are distinct from the v5 model used by the primary website.
 
+## Main research (GenImage notebook)
+
+All experiments are in `notebooks/genimage_experiments_UNIFIED.ipynb` (run in order on a Colab GPU).
+
+| Section | What it does |
+|---|---|
+| A–B | BigGAN experiments that revealed a size shortcut; GenImage sampling and splits |
+| C | Removes the JPEG/PNG and size shortcut; 3 detectors, 144 tests |
+| D | v3: bigger CLIP, 5 crops, CLIP+NPR mix, "can't tell" rules; final test once (D7) |
+| E | Exports the models; checks that the app matches the notebook |
+| F | v4: training with video-like damage, texture crops; final test once (F8) |
+| G | v5: GenImage + OpenFake, whole-picture view, rules from validation; final test once (G6) |
+
+**Final results** (balanced accuracy %, each test run once; source `results/section_G/G6_final_test.csv`):
+
+| Test | v3.2 | v4 | v5 |
+|---|---|---|---|
+| GenImage unseen generators, clean | 86.6 | 84.8 | 82.2 |
+| GenImage unseen, video frame (simulated) | 56.2 | 61.6 | 79.4 |
+| OpenFake, 19 held-out modern generators | – | 83.0 | 81.8 |
+| Reddit images, as posted | – | 69.1 | 85.8 |
+
+**Limitations:** v5 misses AI edits of real photos, real video frames are still hard, and the modern test sets are small (240 Reddit images, 39 real).
+
+**Team:** Khadija Boudalaa (GenImage notebook, shortcut fix, v3–v5, web app and tests); Ismail Hageb (baseline CNN, frequency model, robustness, calibration, support helper).
+
+
 ## Navigate the repository
 
 | Path | Purpose |
