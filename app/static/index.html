@@ -915,7 +915,7 @@
       </div>
       <div class="panel">
         <h2 class="display">Accuracy &amp; limits</h2>
-        <p class="caption" id="cardIntro">Tested on 4 AI generators the models never saw during training.</p>
+        <p class="caption" id="cardIntro">Tested once on images and AI generators the model never saw during training.</p>
         <table>
           <thead>
             <tr>
@@ -1081,7 +1081,9 @@
         (data.scores.npr === null || data.scores.npr === undefined ? ''
           : checkRow('info', 'NPR ResNet says fake', (data.scores.npr * 100).toFixed(1) + '%'));
       $('details').hidden = false;
-      $('caption').hidden = false;
+      const parts = data.crops.filter(x => x.kind !== 'whole').length;
+      $('caption').textContent = `The ${parts} boxes are the parts the model looked at. Each number is that part’s chance of being fake.`;
+      $('caption').hidden = parts === 0;
       draw(img, data.crops);
     }
 
