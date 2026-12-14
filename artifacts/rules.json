@@ -1,12 +1,14 @@
 {
-  "version": "v4",
+  "version": "v5",
   "backbone": "clipL",
-  "crops": "tex9",
+  "crops": "whole",
+  "short_side": 512,
+  "sharpness_on": "whole",
   "clip_weight": 1.0,
-  "blur_cut": 120.0,
-  "temperature": 0.335165,
-  "confidence_band": 0.4237362045338162,
-  "confidence_band_raw": 0.19761744855029817,
+  "blur_cut": 156.53,
+  "temperature": 1.0,
+  "confidence_band": 0.20914593049055843,
+  "confidence_band_raw": 0.20914593049055843,
   "min_side": 128,
-  "notes": "Section F: CLIP-L probe and NPR retrained with video-frame damage on both classes. Weight, band, crops and temperature chosen on validation only."
+  "notes": "Section G: CLIP-L probe trained on GenImage + OpenFake (modern generators, real photos), clean + damaged copies. Big images shrunk to 512 px short side; blur checked on the whole picture. View mode, blur cut and band chosen on validation only."
 }

@@ -1,59 +1,60 @@
 {
-  "name": "AI image detector (CLIP ViT-L/14 linear probe, texture crops)",
-  "rules_version": "v4",
+  "name": "AI image detector v5 (CLIP ViT-L/14 linear probe, whole-picture view)",
+  "rules_version": "v5",
   "trained_on": [
-    "Stable Diffusion 1.4",
-    "BigGAN",
-    "ADM",
-    "GLIDE"
+    "GenImage: Stable Diffusion 1.4, BigGAN, ADM, GLIDE",
+    "OpenFake core/train: 69 modern generators + real photos (Pexels, LAION)"
   ],
   "tested_on_unseen": [
-    "Midjourney",
-    "VQDM",
-    "Wukong",
-    "Stable Diffusion 1.5"
+    "GenImage: Midjourney, VQDM, Wukong, SD 1.5",
+    "OpenFake held-out: 19 generators not in training (gpt-image-1.5/2, nano-banana-pro, Midjourney 7, Sora 2, Veo 3, Flux.2, Ideogram 2, ...)",
+    "Reddit images as posted"
   ],
-  "test_images_per_generator": 400,
-  "source": "results/section_F/F8_final_test_v4.csv (notebook Section F, cell F8: unseen generators, 1,600 images per condition, measured once)",
-  "rules_note": "v4: CLIP-L probe retrained with video-like damage (resize down, resize up, JPEG 50-85) on real and fake images, 9 texture crops, CLIP only (weight 1.0), new temperature and band. All settings were chosen on validation data only. Compared with v3.2 on the unseen test: screenshot +6.3, video-like +5.4, blur +4.7, clean -1.8, JPEG 75 -2.4.",
+  "source": "results/section_G/G6_final_test.csv (notebook Section G, cell G6, measured once)",
+  "rules_note": "v5: big images shrunk to 512 px (short side), the whole picture is judged at once (chosen on validation over 9 boxes), blur checked on the whole picture, model retrained with modern generators and modern real photos. Compared with v4: Reddit 69.1 -> 85.8, real Reddit photos called real 48.7% -> 79.5%; OpenFake held-out 83.0 -> 81.8; GenImage JPEG/screenshot/video/blur much better, clean 84.8 -> 82.2.",
   "results_unseen": [
     {
-      "condition": "Clean image",
-      "accuracy_all": 84.8,
-      "accuracy_answered": 94.7,
-      "answered_pct": 57.4
+      "condition": "GenImage unseen, clean",
+      "accuracy_all": 82.2,
+      "accuracy_answered": 84.9,
+      "answered_pct": 74.8
     },
     {
-      "condition": "JPEG quality 75",
-      "accuracy_all": 71.2,
-      "accuracy_answered": 72.9,
-      "answered_pct": 55.6
+      "condition": "GenImage unseen, JPEG 75",
+      "accuracy_all": 83.3,
+      "accuracy_answered": 86.6,
+      "answered_pct": 73.4
     },
     {
-      "condition": "Screenshot (simulated)",
-      "accuracy_all": 76.2,
-      "accuracy_answered": 83.3,
-      "answered_pct": 60.7
+      "condition": "GenImage unseen, screenshot",
+      "accuracy_all": 85.5,
+      "accuracy_answered": 88.8,
+      "answered_pct": 74.4
     },
     {
-      "condition": "Video-like frame (simulated)",
-      "accuracy_all": 61.6,
-      "accuracy_answered": 63.1,
-      "answered_pct": 37.6
+      "condition": "GenImage unseen, video-like",
+      "accuracy_all": 79.4,
+      "accuracy_answered": 83.4,
+      "answered_pct": 42.6
     },
     {
-      "condition": "Blurred",
-      "accuracy_all": 54.7,
-      "accuracy_answered": 51.0,
-      "answered_pct": 7.8
+      "condition": "Modern held-out generators (OpenFake)",
+      "accuracy_all": 81.8,
+      "accuracy_answered": 88.1,
+      "answered_pct": 75.6
+    },
+    {
+      "condition": "Reddit images as posted",
+      "accuracy_all": 85.8,
+      "accuracy_answered": 96.0,
+      "answered_pct": 62.5
     }
   ],
   "limits": [
-    "Blur erases the traces the model uses; blurry images are refused or tend to look fake.",
-    "Images under 128 px are refused.",
+    "Small test sets: 611 modern held-out images, 240 Reddit images (only 39 real): numbers can move by 3-6 points.",
+    "The blur check is strict: it refuses about 1 in 4 Reddit images and most video frames.",
     "Screenshots and video frames were simulated, not captured on real devices.",
-    "400 test images per generator: each number can be off by about 5 points.",
-    "The model checks pixels, not whether the scene makes sense.",
-    "Newer generators than those in GenImage may behave differently."
+    "The model judges how the image looks, not whether the scene makes sense.",
+    "New generators keep appearing; accuracy on future generators is unknown."
   ]
 }
